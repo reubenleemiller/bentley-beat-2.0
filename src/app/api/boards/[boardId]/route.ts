@@ -1,0 +1,31 @@
+import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/auth';
+import { collection } from '@/lib/db';
+import { canManageBoard } from '@/lib/permissions';
+import { z } from 'zod';
+
+const schema = z.object({ name: z.string().min(2).max(100).optional(), description: z.string().min(2).max(500).optional(), category: z.string().max(40).optional(), archived: z.boolean().optional(), locked: z.boolean().optional(), ownerId: z.string().optional() });
+
+export async function PATCH(request: Request, context: { params: { boardId: string } }) {
+  try {
+    const user = await requireUser(); const boards = await collection<any>('boards'); const board = await boards.findOne({ id: context.params.boardId, deletedAt: { $exists: false } });
+    if (!board) return NextResponse.json({ error: 'Board not found.' }, { status: 404 });
+    if (!canManageBoard(user, board)) return NextResponse.json({ error: 'You do not have permission to manage this board.' }, { status: 403 });
+    const input = schema.parse(await request.json());
+    if (input.ownerId && user.role !== 'admin') return NextResponse.json({ error: 'Only administrators can transfer ownership.' }, { status: 403 });
+    const update = { ...input, updatedAt: new Date() };
+    await boards.updateOne({ id: board.id }, { $set: update });
+    if (input.ownerId && input.ownerId !== board.ownerId) await (await collection('auditLogs')).insertOne({ id: crypto.randomUUID(), administratorId: user.id, action: 'board_ownership_transfer', resourceId: board.id, previousValue: { ownerId: board.ownerId }, newValue: { ownerId: input.ownerId }, createdAt: new Date() });
+    return NextResponse.json({ board: { ...board, ...update } });
+  } catch { return NextResponse.json({ error: 'Unable to update board.' }, { status: 400 }); }
+}
+
+export async function DELETE(_: Request, context: { params: { boardId: string } }) {
+  try {
+    const user = await requireUser(); const boards = await collection<any>('boards'); const board = await boards.findOne({ id: context.params.boardId, deletedAt: { $exists: false } });
+    if (!board) return NextResponse.json({ error: 'Board not found.' }, { status: 404 });
+    if (!canManageBoard(user, board)) return NextResponse.json({ error: 'You do not have permission to delete this board.' }, { status: 403 });
+    const now = new Date(); await boards.updateOne({ id: board.id }, { $set: { deletedAt: now, updatedAt: now } }); await (await collection('auditLogs')).insertOne({ id: crypto.randomUUID(), administratorId: user.id, action: 'board_soft_delete', resourceId: board.id, createdAt: now });
+    return NextResponse.json({ deleted: true });
+  } catch { return NextResponse.json({ error: 'Unable to delete board.' }, { status: 400 }); }
+}

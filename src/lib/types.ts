@@ -1,0 +1,33 @@
+export type Role = 'teacher' | 'admin';
+export type NotificationFrequency = 'immediate' | 'daily' | 'none';
+
+export type Board = {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  colour: 'mint' | 'gold' | 'lilac' | 'blue' | 'coral';
+  owner: string;
+  initials: string;
+  subscribers: number;
+  unread: number;
+  lastActivity: string;
+  subscribed: boolean;
+};
+
+export type Post = {
+  id: string;
+  boardId: string;
+  title: string;
+  body: string;
+  author: string;
+  initials: string;
+  avatar: 'peach' | 'teal' | 'gold' | 'lavender';
+  published: string;
+  time: string;
+  replies: number;
+  pinned?: boolean;
+  unread?: boolean;
+};
+
+export type Activity = Post & { boardName: string; boardColour: Board['colour'] };
