@@ -6,6 +6,10 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
+import Table from '@tiptap/extension-table';
+import TableCell from '@tiptap/extension-table-cell';
+import TableHeader from '@tiptap/extension-table-header';
+import TableRow from '@tiptap/extension-table-row';
 import { Icon, Spinner } from './icons';
 
 const Underline = Mark.create({
@@ -24,6 +28,10 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       StarterKit,
       Underline,
       Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
+      Table.configure({ resizable: true, HTMLAttributes: { class: 'editor-table' } }),
+      TableRow,
+      TableHeader,
+      TableCell,
       Placeholder.configure({ placeholder: 'Share an update, question, or useful resource with your colleagues…' })
     ],
     content: initialContent,
@@ -37,6 +45,7 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
   if (!editor) return <div className="editor-wrap"><div className="editor-content">Loading editor…</div></div>;
 
   const run = (action: () => boolean) => { action(); };
+  const inTable = editor.isActive('table');
   const tools = [
     { label: 'B', title: 'Bold', className: 'format-bold', action: () => run(() => editor.chain().focus().toggleBold().run()), active: editor.isActive('bold') },
     { label: 'I', title: 'Italic', className: 'format-italic', action: () => run(() => editor.chain().focus().toggleItalic().run()), active: editor.isActive('italic') },
@@ -68,6 +77,11 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       <button type="button" title="Add link" aria-label="Add link" onClick={() => { const url = window.prompt('Paste a link'); if (url) editor.chain().focus().setLink({ href: url }).run(); }}><Icon name="link" size={14} /></button>
       <button type="button" title="Attach an image" aria-label="Attach an image" onClick={() => { setAccept('image/*'); fileInput.current?.click(); }} disabled={uploading}><Icon name="image" size={14} /></button>
       <button type="button" title="Attach a document" aria-label="Attach a document" onClick={() => { setAccept('.pdf,.doc,.docx'); fileInput.current?.click(); }} disabled={uploading}><Icon name="file" size={14} /></button>
+      <span className="editor-divider" />
+      <button type="button" title="Insert a 3 by 3 table" aria-label="Insert table" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>▦</button>
+      <button type="button" title="Add row after current row" aria-label="Add row" onClick={() => editor.chain().focus().addRowAfter().run()} disabled={!inTable}>+row</button>
+      <button type="button" title="Add column after current column" aria-label="Add column" onClick={() => editor.chain().focus().addColumnAfter().run()} disabled={!inTable}>+col</button>
+      <button type="button" title="Delete current table" aria-label="Delete table" onClick={() => editor.chain().focus().deleteTable().run()} disabled={!inTable}>×table</button>
       <span className="editor-divider" />
       <button type="button" title="Undo" aria-label="Undo" onClick={() => editor.chain().focus().undo().run()}>↶</button>
       <button type="button" title="Redo" aria-label="Redo" onClick={() => editor.chain().focus().redo().run()}>↷</button>

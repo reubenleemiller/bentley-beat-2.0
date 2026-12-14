@@ -5,7 +5,7 @@
  */
 export function sanitizeHtml(value: string) {
   const allowedTags = new Set(['p', 'strong', 'b', 'em', 'i', 'u', 's', 'h1', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', 'hr', 'br', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'mark']);
-  const allowedAttributes = new Set(['href', 'src', 'alt', 'title', 'target', 'rel']);
+  const allowedAttributes = new Set(['href', 'src', 'alt', 'title', 'target', 'rel', 'colspan', 'rowspan', 'colwidth']);
   const withoutDangerousBlocks = value
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|style|iframe|object|embed|form|svg|math)[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
