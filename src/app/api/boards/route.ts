@@ -11,7 +11,8 @@ export async function GET() {
     const boards = await collection<any>('boards');
     const subscriptions = await collection<any>('subscriptions');
     const posts = await collection<any>('posts');
-    const [items, mine] = await Promise.all([boards.find({ deletedAt: { $exists: false } }).sort({ updatedAt: -1 }).toArray(), subscriptions.find({ userId: user.id }).toArray()]);
+    const [items, mine, years] = await Promise.all([boards.find({ deletedAt: { $exists: false } }).sort({ updatedAt: -1 }).toArray(), subscriptions.find({ userId: user.id }).toArray(), (await collection<any>('schoolYears')).find({}).toArray()]);
+    const yearsById = new Map(years.map((year) => [year.id, year]));
     const subscribed = new Set(mine.map((item) => item.boardId));
     const enriched = await Promise.all(items.map(async (board) => {
       const subscription = mine.find((item) => item.boardId === board.id);
@@ -21,7 +22,7 @@ export async function GET() {
         posts.findOne({ boardId: board.id, status: 'published', deletedAt: { $exists: false } }, { sort: { publishedAt: -1 }, projection: { publishedAt: 1 } })
       ]);
       const colours = ['mint', 'gold', 'lilac', 'blue', 'coral'] as const;
-      return { id: board.id, name: board.name, description: board.description, category: board.category || 'Community', owner: board.ownerId === user.id ? user.name : 'Staff owner', ownerId: board.ownerId, schoolYearId: board.schoolYearId, initials: board.name.split(/\s+/).map((word: string) => word[0]).join('').slice(0, 2).toUpperCase(), colour: colours[Math.abs(board.id.split('').reduce((total: number, character: string) => total + character.charCodeAt(0), 0)) % colours.length], subscribers: subscriberCount, unread, lastActivity: latest?.publishedAt ? new Date(latest.publishedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : 'No activity yet', subscribed: subscribed.has(board.id), notificationFrequency: subscription?.notificationFrequency || 'none', archived: Boolean(board.archived), locked: Boolean(board.locked), createdAt: board.createdAt, updatedAt: board.updatedAt };
+      return { id: board.id, name: board.name, description: board.description, category: board.category || 'Community', owner: board.ownerId === user.id ? user.name : 'Staff owner', ownerId: board.ownerId, schoolYearId: board.schoolYearId, initials: board.name.split(/\s+/).map((word: string) => word[0]).join('').slice(0, 2).toUpperCase(), colour: colours[Math.abs(board.id.split('').reduce((total: number, character: string) => total + character.charCodeAt(0), 0)) % colours.length], subscribers: subscriberCount, unread, lastActivity: latest?.publishedAt ? new Date(latest.publishedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : 'No activity yet', subscribed: subscribed.has(board.id), notificationFrequency: subscription?.notificationFrequency || 'none', archived: Boolean(board.archived || yearsById.get(board.schoolYearId)?.archived), locked: Boolean(board.locked), createdAt: board.createdAt, updatedAt: board.updatedAt };
     }));
     return NextResponse.json({ boards: enriched });
   } catch (error) { return NextResponse.json({ error: error instanceof Error && error.message === 'UNAUTHORIZED' ? 'Authentication required.' : 'Unable to load boards.' }, { status: 401 }); }
@@ -31,6 +32,11 @@ export async function POST(request: Request) {
   try {
     const user = await requireUser();
     const input = boardSchema.parse(await request.json());
+    if (input.schoolYearId !== 'current') {
+      const year = await (await collection<any>('schoolYears')).findOne({ id: input.schoolYearId });
+      if (!year) return NextResponse.json({ error: 'Select a valid school year.' }, { status: 400 });
+      if (year.archived) return NextResponse.json({ error: 'New boards must belong to an active school year.' }, { status: 400 });
+    }
     const now = new Date();
     const board = { id: crypto.randomUUID(), ...input, originalCreatorId: user.id, ownerId: user.id, archived: false, locked: false, createdAt: now, updatedAt: now };
     await (await collection('boards')).insertOne(board);

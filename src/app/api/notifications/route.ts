@@ -20,3 +20,11 @@ export async function GET() {
     return NextResponse.json({ notifications: items });
   } catch { return NextResponse.json({ error: 'Unable to load notifications.' }, { status: 401 }); }
 }
+
+export async function POST() {
+  try {
+    const user = await requireUser();
+    await (await collection<any>('notifications')).updateMany({ recipientId: user.id, status: { $in: ['unread', 'delivered'] } }, { $set: { status: 'read', readAt: new Date() } });
+    return NextResponse.json({ ok: true });
+  } catch { return NextResponse.json({ error: 'Unable to mark notifications read.' }, { status: 400 }); }
+}

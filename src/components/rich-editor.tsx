@@ -14,7 +14,7 @@ const Underline = Mark.create({
   renderHTML() { return ['u', 0]; },
 });
 
-export function RichEditor({ onChange }: { onChange?: (html: string) => void }) {
+export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?: (html: string) => void; initialContent?: string }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [accept, setAccept] = useState('image/*,.pdf,.doc,.docx');
   const [uploading, setUploading] = useState(false);
@@ -26,7 +26,7 @@ export function RichEditor({ onChange }: { onChange?: (html: string) => void }) 
       Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
       Placeholder.configure({ placeholder: 'Share an update, question, or useful resource with your colleagues…' })
     ],
-    content: '<p></p>',
+    content: initialContent,
     immediatelyRender: false,
     onUpdate: ({ editor: current }) => {
       onChange?.(current.getHTML());

@@ -11,6 +11,9 @@ export async function PATCH(request: Request, context: { params: { boardId: stri
   try {
     const user = await requireUser(); const posts = await collection<any>('posts'); const post = await posts.findOne({ id: context.params.postId, boardId: context.params.boardId, deletedAt: { $exists: false } });
     if (!post) return NextResponse.json({ error: 'Post not found.' }, { status: 404 });
+    const board = await (await collection<any>('boards')).findOne({ id: context.params.boardId, deletedAt: { $exists: false } });
+    const year = board?.schoolYearId && board.schoolYearId !== 'current' ? await (await collection<any>('schoolYears')).findOne({ id: board.schoolYearId }) : null;
+    if (user.role !== 'admin' && (board?.archived || board?.locked || year?.archived)) return NextResponse.json({ error: 'Archived or locked boards are read-only.' }, { status: 403 });
     const input = schema.parse(await request.json());
     if ((input.pinned !== undefined || input.pinExpiresAt !== undefined) && user.role !== 'admin') return NextResponse.json({ error: 'Only administrators can manage pinned announcements.' }, { status: 403 });
     if (!canManagePost(user, post) && user.role !== 'admin') return NextResponse.json({ error: 'You can only edit your own posts.' }, { status: 403 });
@@ -20,5 +23,5 @@ export async function PATCH(request: Request, context: { params: { boardId: stri
 }
 
 export async function DELETE(_: Request, context: { params: { boardId: string; postId: string } }) {
-  try { const user = await requireUser(); const posts = await collection<any>('posts'); const post = await posts.findOne({ id: context.params.postId, boardId: context.params.boardId, deletedAt: { $exists: false } }); if (!post) return NextResponse.json({ error: 'Post not found.' }, { status: 404 }); if (!canManagePost(user, post)) return NextResponse.json({ error: 'You can only delete your own posts.' }, { status: 403 }); await posts.updateOne({ id: post.id }, { $set: { deletedAt: new Date(), updatedAt: new Date() } }); return NextResponse.json({ deleted: true }); } catch { return NextResponse.json({ error: 'Unable to delete post.' }, { status: 400 }); }
+  try { const user = await requireUser(); const posts = await collection<any>('posts'); const post = await posts.findOne({ id: context.params.postId, boardId: context.params.boardId, deletedAt: { $exists: false } }); if (!post) return NextResponse.json({ error: 'Post not found.' }, { status: 404 }); const board = await (await collection<any>('boards')).findOne({ id: context.params.boardId, deletedAt: { $exists: false } }); const year = board?.schoolYearId && board.schoolYearId !== 'current' ? await (await collection<any>('schoolYears')).findOne({ id: board.schoolYearId }) : null; if (user.role !== 'admin' && (board?.archived || board?.locked || year?.archived)) return NextResponse.json({ error: 'Archived or locked boards are read-only.' }, { status: 403 }); if (!canManagePost(user, post)) return NextResponse.json({ error: 'You can only delete your own posts.' }, { status: 403 }); await posts.updateOne({ id: post.id }, { $set: { deletedAt: new Date(), updatedAt: new Date() } }); return NextResponse.json({ deleted: true }); } catch { return NextResponse.json({ error: 'Unable to delete post.' }, { status: 400 }); }
 }

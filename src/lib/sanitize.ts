@@ -1,11 +1,34 @@
-/** Small server-side safety pass before storing editor HTML. In production, keep this allowlist aligned with the editor extensions. */
+/**
+ * Server-side allowlist for editor HTML. The editor only needs a small HTML
+ * vocabulary; stripping everything else makes stored content safe even when a
+ * caller bypasses the editor and posts directly to the API.
+ */
 export function sanitizeHtml(value: string) {
-  return value
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"')
-    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '');
+  const allowedTags = new Set(['p', 'strong', 'b', 'em', 'i', 'u', 's', 'h1', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', 'hr', 'br', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'mark']);
+  const allowedAttributes = new Set(['href', 'src', 'alt', 'title', 'target', 'rel']);
+  const withoutDangerousBlocks = value
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style|iframe|object|embed|form|svg|math)[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<(script|style|iframe|object|embed|form|svg|math)[^>]*\/?\s*>/gi, '');
+  return withoutDangerousBlocks.replace(/<\/?([a-z0-9]+)([^>]*)>/gi, (full, tagName: string, rawAttributes: string) => {
+    const tag = tagName.toLowerCase();
+    if (!allowedTags.has(tag)) return '';
+    if (full.startsWith('</')) return `</${tag}>`;
+    const attrs: string[] = [];
+    rawAttributes.replace(/([a-zA-Z:-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+)/g, (_match: string, name: string, rawValue: string) => {
+      const attribute = name.toLowerCase();
+      if (!allowedAttributes.has(attribute)) return '';
+      const attributeValue = rawValue.replace(/^["']|["']$/g, '').trim();
+      if ((attribute === 'href' || attribute === 'src') && !/^(https?:|mailto:|\/)/i.test(attributeValue)) return '';
+      if (attribute === 'target' && attributeValue !== '_blank') return '';
+      attrs.push(`${attribute}="${escapeAttribute(attributeValue)}"`);
+      return '';
+    });
+    if (tag === 'a' && attrs.some((attribute) => attribute.startsWith('target=')) && !attrs.some((attribute) => attribute.startsWith('rel='))) attrs.push('rel="noopener noreferrer"');
+    return `<${tag}${attrs.length ? ` ${attrs.join(' ')}` : ''}>`;
+  });
 }
 
 export function plainText(value: string) { return value.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); }
+
+function escapeAttribute(value: string) { return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[character] || character)); }

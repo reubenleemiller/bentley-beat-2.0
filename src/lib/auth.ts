@@ -4,7 +4,11 @@ import bcrypt from 'bcryptjs';
 import { collection } from './db';
 
 const COOKIE = 'staffroom_session';
-const secret = () => new TextEncoder().encode(process.env.SESSION_SECRET || 'development-only-change-me');
+const secret = () => {
+  const value = process.env.SESSION_SECRET;
+  if (!value || value.length < 32) throw new Error('SESSION_SECRET must be configured with at least 32 characters.');
+  return new TextEncoder().encode(value);
+};
 
 export type SessionUser = { id: string; email: string; name: string; role: 'teacher' | 'admin'; status: 'active' | 'inactive' | 'pending_verification' };
 

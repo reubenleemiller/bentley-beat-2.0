@@ -3,6 +3,7 @@ import { requireUser } from '@/lib/auth';
 import { collection } from '@/lib/db';
 import { plainText, sanitizeHtml } from '@/lib/sanitize';
 import { z } from 'zod';
+import { queueImmediateNotifications } from '@/lib/notifications';
 
 const schema = z.object({ boardIds: z.array(z.string()).min(1), title: z.string().min(2).max(180), contentHtml: z.string().min(1).max(100000), pinExpiresAt: z.coerce.date().nullable().optional() });
 
@@ -20,7 +21,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requireUser(); if (user.role !== 'admin') return NextResponse.json({ error: 'Administrator access required.' }, { status: 403 }); const input = schema.parse(await request.json()); const boards = await collection<any>('boards'); const safeHtml = sanitizeHtml(input.contentHtml); const now = new Date(); const created: any[] = [];
-    for (const boardId of input.boardIds) { const board = await boards.findOne({ id: boardId, archived: { $ne: true }, deletedAt: { $exists: false } }); if (!board) continue; const post = { id: crypto.randomUUID(), boardId, authorId: user.id, authorName: user.name, title: input.title, contentHtml: safeHtml, searchText: plainText(safeHtml), status: 'published', pinned: true, pinExpiresAt: input.pinExpiresAt || null, publishedAt: now, createdAt: now, updatedAt: now }; await (await collection('posts')).insertOne(post); created.push(post); }
+    for (const boardId of input.boardIds) { const board = await boards.findOne({ id: boardId, archived: { $ne: true }, deletedAt: { $exists: false } }); const year = board?.schoolYearId && board.schoolYearId !== 'current' ? await (await collection<any>('schoolYears')).findOne({ id: board.schoolYearId }) : null; if (!board || year?.archived) continue; const post = { id: crypto.randomUUID(), boardId, authorId: user.id, authorName: user.name, title: input.title, contentHtml: safeHtml, searchText: plainText(safeHtml), status: 'published', pinned: true, pinExpiresAt: input.pinExpiresAt || null, publishedAt: now, createdAt: now, updatedAt: now }; await (await collection('posts')).insertOne(post); await queueImmediateNotifications(post, board); created.push(post); }
     if (!created.length) return NextResponse.json({ error: 'Select at least one active board before publishing.', code: 'NO_ACTIVE_BOARDS' }, { status: 400 });
     await (await collection('auditLogs')).insertOne({ id: crypto.randomUUID(), administratorId: user.id, action: 'school_wide_announcement', resourceId: created.map((post) => post.id), createdAt: now }); return NextResponse.json({ posts: created }, { status: 201 });
   } catch (error) { console.error('announcement_publish_failed', error instanceof Error ? error.message : 'unknown error'); return NextResponse.json({ error: error instanceof z.ZodError ? 'Provide a title, message, and at least one board.' : 'Unable to publish announcement.', code: error instanceof z.ZodError ? 'INVALID_ANNOUNCEMENT' : 'ANNOUNCEMENT_SERVICE_UNAVAILABLE' }, { status: 400 }); }
