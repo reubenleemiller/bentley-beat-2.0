@@ -10,9 +10,9 @@ const postSchema = z.object({ title: z.string().min(2).max(180), contentHtml: z.
 
 export async function GET(_: Request, context: { params: { boardId: string } }) {
   try {
-    await requireUser();
+    const user = await requireUser();
     const posts = await collection<any>('posts');
-    return NextResponse.json({ posts: await posts.find({ boardId: context.params.boardId, deletedAt: { $exists: false } }).sort({ pinned: -1, publishedAt: -1 }).toArray() });
+    return NextResponse.json({ posts: await posts.find({ boardId: context.params.boardId, deletedAt: { $exists: false }, $or: [{ status: 'published' }, { authorId: user.id }] }).sort({ pinned: -1, publishedAt: -1 }).toArray() });
   } catch (error) { return NextResponse.json({ error: error instanceof Error && error.message === 'UNAUTHORIZED' ? 'Authentication required.' : 'Unable to load posts.' }, { status: error instanceof Error && error.message === 'UNAUTHORIZED' ? 401 : 500 }); }
 }
 

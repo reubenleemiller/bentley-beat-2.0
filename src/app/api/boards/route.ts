@@ -34,7 +34,6 @@ export async function POST(request: Request) {
     const now = new Date();
     const board = { id: crypto.randomUUID(), ...input, originalCreatorId: user.id, ownerId: user.id, archived: false, locked: false, createdAt: now, updatedAt: now };
     await (await collection('boards')).insertOne(board);
-    await (await collection('subscriptions')).insertOne({ id: crypto.randomUUID(), userId: user.id, boardId: board.id, notificationFrequency: 'immediate', createdAt: now, lastVisitedAt: now });
     return NextResponse.json({ board }, { status: 201 });
   } catch (error) { return NextResponse.json({ error: error instanceof z.ZodError ? 'Please provide a name and description.' : 'Unable to create board.' }, { status: 400 }); }
 }
