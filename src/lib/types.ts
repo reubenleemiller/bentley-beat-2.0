@@ -16,6 +16,7 @@ export type Board = {
   archived?: boolean;
   locked?: boolean;
   ownerId?: string;
+  schoolYearId?: string;
   notificationFrequency?: 'immediate' | 'daily' | 'none';
 };
 
