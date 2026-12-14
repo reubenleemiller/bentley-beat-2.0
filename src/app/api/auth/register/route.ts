@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     await users.insertOne(user);
     const rawToken = crypto.randomBytes(32).toString('hex');
     await (await collection('emailVerifications')).insertOne({ id: crypto.randomUUID(), userId: user.id, tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex'), expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), createdAt: new Date() });
-    try { await sendVerificationEmail(user.email, user.name, rawToken); } catch { await users.deleteOne({ id: user.id }); await (await collection('emailVerifications')).deleteMany({ userId: user.id }); return NextResponse.json({ error: 'We could not send the verification email. Check your email configuration and try again.' }, { status: 503 }); }
+    try { await sendVerificationEmail(user.email, user.name, rawToken); } catch (error) { console.error('registration_verification_email_failed', error instanceof Error ? error.message : 'unknown error'); await users.deleteOne({ id: user.id }); await (await collection('emailVerifications')).deleteMany({ userId: user.id }); return NextResponse.json({ error: 'We could not send the verification email. Check your email configuration and try again.' }, { status: 503 }); }
     return NextResponse.json({ verificationRequired: true, email: user.email }, { status: 201 });
-  } catch (error) { return NextResponse.json({ error: error instanceof z.ZodError ? 'Please check your details.' : 'Unable to create account.' }, { status: 400 }); }
+  } catch (error) { console.error('registration_failed', error instanceof Error ? error.message : 'unknown error'); return NextResponse.json({ error: error instanceof z.ZodError ? 'Please check your details.' : 'Unable to create account.' }, { status: 400 }); }
 }
