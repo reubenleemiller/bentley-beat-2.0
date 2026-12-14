@@ -17,7 +17,7 @@ Staffroom is a Next.js App Router application designed for Netlify deployment.
 1. Copy `.env.example` to `.env.local` and set `MONGODB_URI`, `MONGODB_DB`, and a long `SESSION_SECRET`.
 2. Add Resend and storage credentials before enabling email/file delivery.
 3. Run `npm install`, then `npm run dev`.
-4. Create an initial account through the register endpoint or a small admin seed script, then promote the first administrator directly in MongoDB (`role: "admin"`).
+4. Create and verify an initial account, then call `POST /api/admin/bootstrap` once with `email` and `ADMIN_BOOTSTRAP_TOKEN`. Remove the bootstrap token from the environment afterward.
 
 ## Production checklist
 
@@ -30,4 +30,4 @@ Staffroom is a Next.js App Router application designed for Netlify deployment.
 
 ## Important security notes
 
-The UI includes a browser-friendly demonstration state for local visual review, but the middleware is default-deny: deployed environments require a signed session cookie. Set `DEMO_MODE=true` only for a local visual preview; keep it false in production. Production data operations are implemented in the API routes and require MongoDB-backed sessions.
+The middleware is default-deny: deployed environments require a signed session cookie. Keep `DEMO_MODE=false` in production; it only exists as a local authentication bypass for development and does not seed fake content. Production data operations require MongoDB-backed sessions.

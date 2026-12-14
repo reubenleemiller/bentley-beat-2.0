@@ -3,7 +3,7 @@ import { sendPostEmail } from './email';
 
 export async function processDigests(now = new Date()) {
   const subscriptions = await (await collection<any>('subscriptions')).find({ notificationFrequency: 'daily' }).toArray();
-  const users = await collection<any>('users'); const boards = await collection<any>('boards'); const posts = await collection<any>('posts'); const deliveries = await collection<any>('digestDeliveries');
+  const users = await collection<any>('users'); const boards = await collection<any>('boards'); const posts = await collection<any>('posts'); const notifications = await collection<any>('notifications'); const deliveries = await collection<any>('digestDeliveries');
   const periodKey = now.toISOString().slice(0, 13);
   let sent = 0;
   const grouped = new Map<string, any[]>();
@@ -12,8 +12,10 @@ export async function processDigests(now = new Date()) {
     if (!board) continue;
     const since = subscription.lastDigestAt || new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const recent = await posts.find({ boardId: board.id, status: 'published', publishedAt: { $gt: since } }).sort({ publishedAt: 1 }).toArray();
-    if (!recent.length) continue;
-    const key = subscription.userId; const list = grouped.get(key) || []; recent.forEach((post) => list.push({ board, post })); grouped.set(key, list);
+    const immediatelyDelivered = new Set((await notifications.find({ recipientId: subscription.userId, boardId: board.id, type: 'new_post', status: 'delivered', createdAt: { $gt: since } }, { projection: { postId: 1 } }).toArray()).map((notification) => notification.postId));
+    const digestPosts = recent.filter((post) => !immediatelyDelivered.has(post.id));
+    if (!digestPosts.length) continue;
+    const key = subscription.userId; const list = grouped.get(key) || []; digestPosts.forEach((post) => list.push({ board, post })); grouped.set(key, list);
   }
   for (const [userId, items] of Array.from(grouped.entries())) {
     const user = await users.findOne({ id: userId }); if (!user) continue;

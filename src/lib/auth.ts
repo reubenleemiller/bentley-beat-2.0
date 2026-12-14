@@ -6,7 +6,7 @@ import { collection } from './db';
 const COOKIE = 'staffroom_session';
 const secret = () => new TextEncoder().encode(process.env.SESSION_SECRET || 'development-only-change-me');
 
-export type SessionUser = { id: string; email: string; name: string; role: 'teacher' | 'admin'; status: 'active' | 'inactive' };
+export type SessionUser = { id: string; email: string; name: string; role: 'teacher' | 'admin'; status: 'active' | 'inactive' | 'pending_verification' };
 
 export async function hashPassword(password: string) { return bcrypt.hash(password, 12); }
 export async function verifyPassword(password: string, hash: string) { return bcrypt.compare(password, hash); }

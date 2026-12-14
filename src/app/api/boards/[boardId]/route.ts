@@ -13,6 +13,10 @@ export async function PATCH(request: Request, context: { params: { boardId: stri
     if (!canManageBoard(user, board)) return NextResponse.json({ error: 'You do not have permission to manage this board.' }, { status: 403 });
     const input = schema.parse(await request.json());
     if (input.ownerId && user.role !== 'admin') return NextResponse.json({ error: 'Only administrators can transfer ownership.' }, { status: 403 });
+    if (input.ownerId) {
+      const owner = await (await collection<any>('users')).findOne({ id: input.ownerId, role: { $in: ['teacher', 'admin'] }, status: 'active' });
+      if (!owner) return NextResponse.json({ error: 'The new owner must be an active staff account.' }, { status: 400 });
+    }
     const update = { ...input, updatedAt: new Date() };
     await boards.updateOne({ id: board.id }, { $set: update });
     if (input.ownerId && input.ownerId !== board.ownerId) await (await collection('auditLogs')).insertOne({ id: crypto.randomUUID(), administratorId: user.id, action: 'board_ownership_transfer', resourceId: board.id, previousValue: { ownerId: board.ownerId }, newValue: { ownerId: input.ownerId }, createdAt: new Date() });
