@@ -34,7 +34,28 @@ export async function processDigests(now = new Date()) {
     const delivery = await deliveries.findOneAndUpdate({ userId, periodKey }, { $set: { status: 'pending', postIds: items.map(({ post }) => post.id), updatedAt: now, lastError: null }, $setOnInsert: { id: crypto.randomUUID(), userId, periodKey, createdAt: now } }, { upsert: true, returnDocument: 'after' });
     try { await sendPostEmail(user.email, `Your Staffroom digest · ${items.length} new ${items.length === 1 ? 'post' : 'posts'}`, `<div style="font-family:Arial,sans-serif;color:#19353d;max-width:600px;margin:auto"><h1 style="font-size:23px">Your Staffroom digest</h1><p style="color:#718087;font-size:13px">A quick look at what’s new across your subscribed boards.</p>${sections}<p style="color:#718087;font-size:11px;margin-top:24px">Manage your notification preferences in Staffroom.</p></div>`); await deliveries.updateOne({ id: delivery.value?.id || delivery.id }, { $set: { status: 'delivered', deliveredAt: new Date() } }); await (await collection<any>('subscriptions')).updateMany({ userId, notificationFrequency: 'daily' }, { $set: { lastDigestAt: now } }); sent++; } catch (error) { await deliveries.updateOne({ userId, periodKey }, { $set: { status: 'failed', lastError: error instanceof Error ? error.message : 'Delivery failed' } }); }
   }
-  return { sent, notificationRetry };
+  const auditSent = await processAuditDigests(now);
+  return { sent, auditSent, notificationRetry };
+}
+
+async function processAuditDigests(now: Date) {
+  const users = await collection<any>('users'); const logs = await collection<any>('auditLogs'); const deliveries = await collection<any>('auditDigestDeliveries');
+  const admins = await users.find({ role: 'admin', status: 'active', auditDigestEnabled: true }).toArray();
+  let sent = 0;
+  for (const user of admins) {
+    const timezone = user.timezone || 'UTC';
+    const localParts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false }).formatToParts(now);
+    const local = Object.fromEntries(localParts.map((part) => [part.type, part.value]));
+    if (Number(local.hour) !== Number(process.env.DIGEST_DELIVERY_HOUR || 8)) continue;
+    const periodKey = `${local.year}-${local.month}-${local.day}`;
+    const since = user.lastAuditDigestAt || new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const events = await logs.find({ createdAt: { $gt: since } }).sort({ createdAt: -1 }).limit(100).toArray();
+    if (!events.length || await deliveries.findOne({ userId: user.id, periodKey, status: 'delivered' })) continue;
+    const delivery = await deliveries.findOneAndUpdate({ userId: user.id, periodKey }, { $set: { status: 'pending', eventIds: events.map((event) => event.id), updatedAt: now }, $setOnInsert: { id: crypto.randomUUID(), userId: user.id, periodKey, createdAt: now } }, { upsert: true, returnDocument: 'after' });
+    const rows = events.map((event) => `<tr><td style="padding:8px 0;border-bottom:1px solid #e4e9e7;color:#19353d;font-weight:bold">${escape(event.action.replaceAll('_', ' '))}</td><td style="padding:8px 0;border-bottom:1px solid #e4e9e7;color:#718087;text-align:right">${escape(new Date(event.createdAt).toLocaleString('en-CA'))}</td></tr>`).join('');
+    try { await sendPostEmail(user.email, `Staffroom audit digest · ${events.length} ${events.length === 1 ? 'event' : 'events'}`, `<div style="font-family:Arial,sans-serif;color:#19353d;max-width:600px;margin:auto"><h1 style="font-size:23px">Your audit digest</h1><p style="color:#718087;font-size:13px">Here are the recent administrator events in Staffroom.</p><table style="width:100%;border-collapse:collapse;font-size:12px">${rows}</table><p style="color:#718087;font-size:11px;margin-top:24px">You can turn this digest off from the Audit log tab in the admin console.</p></div>`); await deliveries.updateOne({ id: delivery.value?.id || delivery.id }, { $set: { status: 'delivered', deliveredAt: new Date() } }); await users.updateOne({ id: user.id }, { $set: { lastAuditDigestAt: now } }); sent++; } catch (error) { await deliveries.updateOne({ id: delivery.value?.id || delivery.id }, { $set: { status: 'failed', lastError: error instanceof Error ? error.message : 'Delivery failed' } }); }
+  }
+  return sent;
 }
 
 function escape(value: string) { return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[character] || character)); }

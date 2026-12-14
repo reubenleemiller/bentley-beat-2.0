@@ -22,6 +22,7 @@ export async function getDb(): Promise<Db> {
       db.collection('subscriptions').createIndex({ userId: 1, boardId: 1 }, { unique: true }),
       db.collection('notifications').createIndex({ recipientId: 1, status: 1, createdAt: -1 }),
       db.collection('digestDeliveries').createIndex({ userId: 1, periodKey: 1 }, { unique: true }),
+      db.collection('auditDigestDeliveries').createIndex({ userId: 1, periodKey: 1 }, { unique: true }),
       db.collection('emailVerifications').createIndex({ tokenHash: 1 }, { unique: true }),
       db.collection('emailVerifications').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection('attachments').createIndex({ postId: 1, createdAt: -1 }),

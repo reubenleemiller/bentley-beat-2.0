@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Mark } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -78,7 +78,7 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       <button type="button" title="Attach an image" aria-label="Attach an image" onClick={() => { setAccept('image/*'); fileInput.current?.click(); }} disabled={uploading}><Icon name="image" size={14} /></button>
       <button type="button" title="Attach a document" aria-label="Attach a document" onClick={() => { setAccept('.pdf,.doc,.docx'); fileInput.current?.click(); }} disabled={uploading}><Icon name="file" size={14} /></button>
       <span className="editor-divider" />
-      <button type="button" title="Insert a 3 by 3 table" aria-label="Insert table" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>▦</button>
+      <TablePicker onInsert={(rows, cols) => editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run()} />
       <button type="button" title="Add row after current row" aria-label="Add row" onClick={() => editor.chain().focus().addRowAfter().run()} disabled={!inTable}>+row</button>
       <button type="button" title="Add column after current column" aria-label="Add column" onClick={() => editor.chain().focus().addColumnAfter().run()} disabled={!inTable}>+col</button>
       <button type="button" title="Delete current table" aria-label="Delete table" onClick={() => editor.chain().focus().deleteTable().run()} disabled={!inTable}>×table</button>
@@ -90,5 +90,39 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
     {uploading && <div className="editor-uploading"><Spinner /> Uploading attachment…</div>}
     <EditorContent editor={editor} className="editor-content" />
     <div className="editor-footer"><span>{wordCount} {wordCount === 1 ? 'word' : 'words'}</span><span>Autosaved while editing</span></div>
+  </div>;
+}
+
+function TablePicker({ onInsert }: { onInsert: (rows: number, cols: number) => void }) {
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState({ rows: 0, cols: 0 });
+  const maxRows = 8;
+  const maxCols = 10;
+
+  useEffect(() => {
+    function close(event: PointerEvent) { if (pickerRef.current && !pickerRef.current.contains(event.target as Node)) setOpen(false); }
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, []);
+
+  function choose(rows: number, cols: number) {
+    onInsert(rows, cols);
+    setOpen(false);
+    setHovered({ rows: 0, cols: 0 });
+  }
+
+  return <div className="table-picker" ref={pickerRef}>
+    <button type="button" className="table-picker-trigger" title="Insert table" aria-label="Insert table" aria-expanded={open} onPointerDown={(event) => event.stopPropagation()} onClick={() => setOpen((current) => !current)}>▦</button>
+    {open && <div className="table-picker-popover" role="dialog" aria-label="Choose table size" onPointerDown={(event) => event.stopPropagation()}>
+      <div className="table-picker-label">{hovered.rows && hovered.cols ? `${hovered.cols} × ${hovered.rows}` : 'Choose table size'}</div>
+      <div className="table-picker-grid" role="grid" aria-label="Table dimensions">
+        {Array.from({ length: maxRows }, (_, row) => Array.from({ length: maxCols }, (_, col) => {
+          const rows = row + 1; const cols = col + 1; const active = rows <= hovered.rows && cols <= hovered.cols;
+          return <button key={`${rows}-${cols}`} type="button" role="gridcell" className={active ? 'is-selected' : ''} aria-label={`${cols} columns by ${rows} rows`} onPointerDown={(event) => { event.preventDefault(); setHovered({ rows, cols }); }} onPointerEnter={() => setHovered({ rows, cols })} onPointerUp={() => choose(rows, cols)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(rows, cols); } }} />;
+        }))}
+      </div>
+      <div className="table-picker-help">Drag across the grid, then release</div>
+    </div>}
   </div>;
 }

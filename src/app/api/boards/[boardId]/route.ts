@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 import { collection } from '@/lib/db';
 import { canManageBoard } from '@/lib/permissions';
+import { plainText, sanitizeHtml } from '@/lib/sanitize';
 import { z } from 'zod';
 
-const schema = z.object({ name: z.string().min(2).max(100).optional(), description: z.string().min(2).max(500).optional(), category: z.string().max(40).optional(), archived: z.boolean().optional(), locked: z.boolean().optional(), ownerId: z.string().optional(), schoolYearId: z.string().min(1).optional() });
+const schema = z.object({ name: z.string().min(2).max(100).optional(), description: z.string().min(2).max(5000).optional(), category: z.string().max(40).optional(), archived: z.boolean().optional(), locked: z.boolean().optional(), ownerId: z.string().optional(), schoolYearId: z.string().min(1).optional() });
 
 export async function PATCH(request: Request, context: { params: { boardId: string } }) {
   try {
@@ -17,7 +18,9 @@ export async function PATCH(request: Request, context: { params: { boardId: stri
       const owner = await (await collection<any>('users')).findOne({ id: input.ownerId, role: 'teacher', status: 'active' });
       if (!owner) return NextResponse.json({ error: 'The new owner must be an active staff account.' }, { status: 400 });
     }
-    const update = { ...input, updatedAt: new Date() };
+    const description = input.description === undefined ? undefined : sanitizeHtml(input.description);
+    const update = { ...input, ...(description === undefined ? {} : { description }), updatedAt: new Date() };
+    if (description !== undefined && plainText(description).length < 2) return NextResponse.json({ error: 'Please provide a board description.' }, { status: 400 });
     await boards.updateOne({ id: board.id }, { $set: update });
     if (input.ownerId && input.ownerId !== board.ownerId) {
       const now = new Date();

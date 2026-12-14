@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getSessionUser, requireUser } from '@/lib/auth';
 import { collection } from '@/lib/db';
+import { plainText, sanitizeHtml } from '@/lib/sanitize';
 import { z } from 'zod';
 
-const boardSchema = z.object({ name: z.string().min(2).max(100), description: z.string().min(2).max(500), category: z.string().max(40).default('Community'), schoolYearId: z.string().min(1).default('current') });
+const boardSchema = z.object({ name: z.string().min(2).max(100), description: z.string().min(2).max(5000), category: z.string().max(40).default('Community'), schoolYearId: z.string().min(1).default('current') });
 
 export async function GET() {
   try {
@@ -32,13 +33,15 @@ export async function POST(request: Request) {
   try {
     const user = await requireUser();
     const input = boardSchema.parse(await request.json());
+    const description = sanitizeHtml(input.description);
+    if (plainText(description).length < 2) return NextResponse.json({ error: 'Please provide a board description.' }, { status: 400 });
     if (input.schoolYearId !== 'current') {
       const year = await (await collection<any>('schoolYears')).findOne({ id: input.schoolYearId });
       if (!year) return NextResponse.json({ error: 'Select a valid school year.' }, { status: 400 });
       if (year.archived) return NextResponse.json({ error: 'New boards must belong to an active school year.' }, { status: 400 });
     }
     const now = new Date();
-    const board = { id: crypto.randomUUID(), ...input, originalCreatorId: user.id, ownerId: user.id, archived: false, locked: false, createdAt: now, updatedAt: now };
+    const board = { id: crypto.randomUUID(), ...input, description, originalCreatorId: user.id, ownerId: user.id, archived: false, locked: false, createdAt: now, updatedAt: now };
     await (await collection('boards')).insertOne(board);
     return NextResponse.json({ board }, { status: 201 });
   } catch (error) { return NextResponse.json({ error: error instanceof z.ZodError ? 'Please provide a name and description.' : 'Unable to create board.' }, { status: 400 }); }
