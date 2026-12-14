@@ -29,3 +29,5 @@ const paths: Record<string, React.ReactNode> = {
 export function Icon({ name, size = 16, stroke = 1.7 }: IconProps) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] ?? paths.message}</svg>;
 }
+
+export function Spinner() { return <span className="button-spinner" aria-label="Loading" />; }

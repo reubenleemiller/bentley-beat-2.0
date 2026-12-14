@@ -5,7 +5,7 @@ const globalForMongo = globalThis as unknown as { mongoPromise?: Promise<MongoCl
 
 function getClientPromise() {
   if (!uri) throw new Error('MONGODB_URI is not configured. Add it to your environment before using persistence.');
-  if (!globalForMongo.mongoPromise) globalForMongo.mongoPromise = new MongoClient(uri).connect();
+  if (!globalForMongo.mongoPromise) globalForMongo.mongoPromise = new MongoClient(uri, { serverSelectionTimeoutMS: 8000, connectTimeoutMS: 8000, socketTimeoutMS: 10000, maxPoolSize: 10 }).connect();
   return globalForMongo.mongoPromise;
 }
 
