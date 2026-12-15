@@ -11,3 +11,7 @@
 [[scheduled.functions]]
   function = "digest"
   cron = "0 * * * *"
+
+[[scheduled.functions]]
+  function = "cleanup"
+  cron = "23 3 * * *"

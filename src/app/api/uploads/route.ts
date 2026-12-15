@@ -3,6 +3,8 @@ import { requireUser } from '@/lib/auth';
 import { attachmentBucket, collection } from '@/lib/db';
 import { ObjectId } from 'mongodb';
 
+export const runtime = 'nodejs';
+
 const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
 const maxBytes = 15 * 1024 * 1024;
 
@@ -10,13 +12,14 @@ export async function POST(request: Request) {
   try {
     const user = await requireUser();
     const form = await request.formData();
-    const file = form.get('file');
+    const fileValue = form.get('file');
+    const file = fileValue && typeof fileValue === 'object' && 'arrayBuffer' in fileValue && typeof fileValue.arrayBuffer === 'function' ? fileValue as File : null;
     const postId = form.get('postId');
     if (postId && typeof postId === 'string') {
       const post = await (await collection<any>('posts')).findOne({ id: postId, authorId: user.id, deletedAt: { $exists: false } });
       if (!post && user.role !== 'admin') return NextResponse.json({ error: 'You can only attach files to your own posts.' }, { status: 403 });
     }
-    if (!(file instanceof File) || !allowedTypes.has(file.type) || file.size <= 0 || file.size > maxBytes) return NextResponse.json({ error: 'File type or size is not allowed. Maximum size is 15 MB.' }, { status: 400 });
+    if (!file || !allowedTypes.has(file.type) || file.size <= 0 || file.size > maxBytes) return NextResponse.json({ error: 'File type or size is not allowed. Maximum size is 15 MB.' }, { status: 400 });
     const bytes = Buffer.from(await file.arrayBuffer());
     if (!hasExpectedSignature(file.type, bytes)) return NextResponse.json({ error: 'The file contents do not match the selected file type.' }, { status: 400 });
     const safeName = file.name.replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 180) || 'attachment';
