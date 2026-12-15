@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@netlify/functions": "^2.8.2",
+    "@tiptap/extension-highlight": "^2.27.3",
     "@tiptap/extension-link": "^2.11.5",
     "@tiptap/extension-placeholder": "^2.11.5",
     "@tiptap/extension-table": "^2.27.3",
@@ -20,6 +21,7 @@
     "@tiptap/starter-kit": "^2.11.5",
     "bcryptjs": "^2.4.3",
     "jose": "^5.10.0",
+    "katex": "^0.16.47",
     "mongodb": "^6.12.0",
     "next": "^14.2.26",
     "react": "^18.3.1",

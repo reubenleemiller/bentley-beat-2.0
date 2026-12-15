@@ -1,15 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Mark } from '@tiptap/core';
+import { Mark, Node as TiptapNode } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
+import Highlight from '@tiptap/extension-highlight';
 import Table from '@tiptap/extension-table';
 import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
 import TableRow from '@tiptap/extension-table-row';
+import katex from 'katex';
 import { Icon, Spinner } from './icons';
 
 const Underline = Mark.create({
@@ -18,17 +20,184 @@ const Underline = Mark.create({
   renderHTML() { return ['u', 0]; },
 });
 
+const TextColor = Mark.create({
+  name: 'textColor',
+  addAttributes() { return { color: { default: null } }; },
+  parseHTML() { return [{ tag: 'span[style*="color"]' }]; },
+  renderHTML({ HTMLAttributes }) { return ['span', { style: `color: ${HTMLAttributes.color}` }, 0]; }
+});
+
+const MathNode = TiptapNode.create({
+  name: 'math',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes() { return { latex: { default: 'x' } }; },
+  parseHTML() { return [{ tag: 'span[data-math]' }]; },
+  renderHTML({ node }) { return ['span', { class: 'math-formula', 'data-math': node.attrs.latex }, node.attrs.latex]; },
+  addNodeView() {
+    return ({ node }) => {
+      const dom = document.createElement('span');
+      dom.className = 'math-formula'; dom.dataset.math = node.attrs.latex; dom.contentEditable = 'false'; dom.setAttribute('aria-label', `Formula ${node.attrs.latex}`);
+      katex.render(node.attrs.latex, dom, { throwOnError: false });
+      return { dom };
+    };
+  }
+});
+
+const ImageNode = TiptapNode.create({
+  name: 'image',
+  inline: true,
+  group: 'inline',
+  atom: true,
+  draggable: true,
+  selectable: true,
+  addAttributes() {
+    return {
+      src: { default: null },
+      alt: { default: null },
+      title: { default: null },
+      width: { default: null },
+      height: { default: null },
+      crop: { default: false },
+      objectPosition: { default: '50% 50%' }
+    };
+  },
+  parseHTML() {
+    return [{
+      tag: 'img[src]',
+      getAttrs: (dom) => {
+        const image = dom as HTMLImageElement;
+        const width = Number(image.getAttribute('width') || parseFloat(image.style.width)) || null;
+        const height = Number(image.getAttribute('height') || parseFloat(image.style.height)) || null;
+        return {
+          src: image.getAttribute('src'),
+          alt: image.getAttribute('alt'),
+          title: image.getAttribute('title'),
+          width,
+          height,
+          crop: image.dataset.crop === 'true' || image.style.objectFit === 'cover',
+          objectPosition: image.dataset.objectPosition || image.style.objectPosition || '50% 50%'
+        };
+      }
+    }];
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const width = Number(node.attrs.width) || null;
+    const height = Number(node.attrs.height) || null;
+    const style = [
+      width ? `width: ${width}px` : '',
+      height ? `height: ${height}px` : '',
+      width && height ? `object-fit: ${node.attrs.crop ? 'cover' : 'contain'}` : '',
+      width && height ? `object-position: ${node.attrs.objectPosition || '50% 50%'}` : ''
+    ].filter(Boolean).join('; ');
+    return ['img', {
+      ...HTMLAttributes,
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
+      ...(node.attrs.crop ? { 'data-crop': 'true' } : {}),
+      ...(node.attrs.objectPosition ? { 'data-object-position': node.attrs.objectPosition } : {}),
+      ...(style ? { style } : {})
+    }];
+  },
+  addNodeView() {
+    return ({ node, getPos, editor }) => {
+      let currentNode = node;
+      const dom = document.createElement('span');
+      const image = document.createElement('img');
+      const handle = document.createElement('span');
+      dom.className = 'editor-image-node';
+      dom.contentEditable = 'false';
+      image.className = 'editor-image-node-image';
+      handle.className = 'editor-image-resize-handle';
+      handle.setAttribute('aria-label', 'Resize image');
+      handle.title = 'Drag to resize image';
+      dom.append(image, handle);
+
+      function renderImage() {
+        image.src = currentNode.attrs.src || '';
+        image.alt = currentNode.attrs.alt || '';
+        if (currentNode.attrs.title) image.title = currentNode.attrs.title;
+        else image.removeAttribute('title');
+        const width = Number(currentNode.attrs.width) || null;
+        const height = Number(currentNode.attrs.height) || null;
+        image.dataset.crop = currentNode.attrs.crop ? 'true' : 'false';
+        image.style.objectPosition = currentNode.attrs.objectPosition || '50% 50%';
+        image.style.objectFit = width && height ? (currentNode.attrs.crop ? 'cover' : 'contain') : '';
+        image.style.width = width ? `${width}px` : '';
+        image.style.height = height ? `${height}px` : '';
+      }
+
+      handle.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof getPos !== 'function') return;
+        const position = getPos();
+        const rect = image.getBoundingClientRect();
+        const startWidth = rect.width;
+        const startHeight = rect.height;
+        const ratio = startHeight > 0 ? startHeight / startWidth : 0.66;
+        editor.commands.setNodeSelection(position);
+
+        const move = (moveEvent: PointerEvent) => {
+          const nextWidth = Math.max(80, Math.round(startWidth + moveEvent.clientX - event.clientX));
+          const nextHeight = Math.max(50, Math.round(nextWidth * ratio));
+          editor.commands.command(({ tr }) => {
+            const selected = tr.doc.nodeAt(position);
+            if (!selected || selected.type.name !== 'image') return false;
+            tr.setNodeMarkup(position, undefined, { ...selected.attrs, width: nextWidth, height: nextHeight });
+            return true;
+          });
+        };
+        const stop = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', stop);
+          window.removeEventListener('pointercancel', stop);
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', stop, { once: true });
+        window.addEventListener('pointercancel', stop, { once: true });
+      });
+
+      renderImage();
+      return {
+        dom,
+        selectNode() { dom.classList.add('is-selected'); },
+        deselectNode() { dom.classList.remove('is-selected'); },
+        update(updatedNode) {
+          if (updatedNode.type.name !== 'image') return false;
+          currentNode = updatedNode;
+          renderImage();
+          return true;
+        }
+      };
+    };
+  }
+});
+
 export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?: (html: string) => void; initialContent?: string }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [accept, setAccept] = useState('image/*,.pdf,.doc,.docx');
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [wordCount, setWordCount] = useState(0);
+  const [mathOpen, setMathOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const linkSelection = useRef<{ from: number; to: number } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [imageSelection, setImageSelection] = useState<{ pos: number; attrs: Record<string, unknown> } | null>(null);
   const editor = useEditor({
     extensions: [
       StarterKit,
       Underline,
+      TextColor,
+      Highlight.configure({ multicolor: true }),
+      MathNode,
+      ImageNode,
       Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
-      Table.configure({ resizable: true, HTMLAttributes: { class: 'editor-table' } }),
+      Table.configure({ resizable: true, allowTableNodeSelection: true, HTMLAttributes: { class: 'editor-table' } }),
       TableRow,
       TableHeader,
       TableCell,
@@ -42,10 +211,26 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
     }
   });
 
+  useEffect(() => {
+    if (!editor) return;
+    const updateImageSelection = () => {
+      const selection = editor.state.selection;
+      const selectedNode = 'node' in selection ? (selection as unknown as { node?: { type: { name: string }; attrs: Record<string, unknown> } }).node : null;
+      if (selectedNode?.type.name === 'image') setImageSelection({ pos: selection.from, attrs: selectedNode.attrs });
+      else setImageSelection(null);
+    };
+    updateImageSelection();
+    editor.on('selectionUpdate', updateImageSelection);
+    editor.on('transaction', updateImageSelection);
+    return () => {
+      editor.off('selectionUpdate', updateImageSelection);
+      editor.off('transaction', updateImageSelection);
+    };
+  }, [editor]);
+
   if (!editor) return <div className="editor-wrap"><div className="editor-content">Loading editor…</div></div>;
 
   const run = (action: () => boolean) => { action(); };
-  const inTable = editor.isActive('table');
   const tools = [
     { label: 'B', title: 'Bold', className: 'format-bold', action: () => run(() => editor.chain().focus().toggleBold().run()), active: editor.isActive('bold') },
     { label: 'I', title: 'Italic', className: 'format-italic', action: () => run(() => editor.chain().focus().toggleItalic().run()), active: editor.isActive('italic') },
@@ -54,75 +239,189 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
     { label: 'H', title: 'Heading', className: '', action: () => run(() => editor.chain().focus().toggleHeading({ level: 2 }).run()), active: editor.isActive('heading', { level: 2 }) },
     { label: '•', title: 'Bullet list', className: '', action: () => run(() => editor.chain().focus().toggleBulletList().run()), active: editor.isActive('bulletList') },
     { label: '1.', title: 'Numbered list', className: '', action: () => run(() => editor.chain().focus().toggleOrderedList().run()), active: editor.isActive('orderedList') },
-    { label: '“', title: 'Quote', className: '', action: () => run(() => editor.chain().focus().toggleBlockquote().run()), active: editor.isActive('blockquote') }
+    { label: '“', title: 'Quote', className: '', action: () => run(() => editor.chain().focus().toggleBlockquote().run()), active: editor.isActive('blockquote') },
+    { label: '▰', title: 'Highlight selection', className: 'format-highlight', action: () => run(() => editor.chain().focus().toggleHighlight({ color: '#fff2a8' }).run()), active: editor.isActive('highlight') }
   ];
 
   async function upload(file: File) {
     setUploading(true);
+    setUploadError('');
     try {
       const form = new FormData(); form.append('file', file);
       const response = await fetch('/api/uploads', { method: 'POST', body: form });
       const data = await response.json();
-      if (!response.ok) return;
-      if (file.type.startsWith('image/')) editor?.chain().focus().insertContent(`<p><img src="${data.attachment.url}" alt="${file.name.replace(/"/g, '')}" /></p>`).run();
+      if (!response.ok) { setUploadError(data.error || 'Unable to upload this file.'); return; }
+      if (file.type.startsWith('image/')) editor?.chain().focus().insertContent({ type: 'image', attrs: { src: data.attachment.url, alt: file.name, title: file.name } }).run();
       else editor?.chain().focus().insertContent(`<p><a href="${data.attachment.url}" target="_blank" rel="noopener noreferrer">${file.name}</a></p>`).run();
-    } finally { setUploading(false); }
+    } catch { setUploadError('Unable to reach the upload service.'); } finally { setUploading(false); }
   }
 
-  return <div className="editor-wrap">
-    <div className="editor-toolbar-top"><span className="editor-toolbar-title">Message</span><span className="editor-toolbar-hint">Rich text</span></div>
+  function openTableMenu(event: React.MouseEvent<HTMLDivElement>) {
+    if (!(event.target as HTMLElement).closest('td, th')) { setContextMenu(null); return; }
+    event.preventDefault();
+    setContextMenu({ x: Math.max(8, Math.min(event.clientX, window.innerWidth - 230)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 270)) });
+  }
+
+  function tableCommand(command: () => boolean) { command(); setContextMenu(null); }
+
+  function updateImageAttributes(attributes: Record<string, unknown>) {
+    if (!editor || !imageSelection) return;
+    editor.commands.command(({ tr }) => {
+      const node = tr.doc.nodeAt(imageSelection.pos);
+      if (!node || node.type.name !== 'image') return false;
+      tr.setNodeMarkup(imageSelection.pos, undefined, { ...node.attrs, ...attributes });
+      return true;
+    });
+  }
+
+  function toggleImageCrop() {
+    if (!editor || !imageSelection) return;
+    const currentCrop = imageSelection.attrs.crop === true;
+    if (currentCrop) {
+      updateImageAttributes({ crop: false, width: null, height: null, objectPosition: '50% 50%' });
+      return;
+    }
+    const dom = editor.view.nodeDOM(imageSelection.pos) as HTMLElement | null;
+    const image = dom?.querySelector('img') || (dom?.tagName === 'IMG' ? dom : null);
+    const width = Math.max(80, Math.round(image?.getBoundingClientRect().width || Number(imageSelection.attrs.width) || 320));
+    const height = Math.max(50, Math.round(width * 0.66));
+    updateImageAttributes({ crop: true, width, height, objectPosition: '50% 50%' });
+  }
+
+  function openLinkEditor() {
+    if (!editor) return;
+    linkSelection.current = { from: editor.state.selection.from, to: editor.state.selection.to };
+    setLinkOpen(true);
+  }
+
+  function handleEditorKeyDown(event: React.KeyboardEvent) {
+    const currentEditor = editor;
+    if (!currentEditor || event.key !== 'Tab' || (!currentEditor.isActive('tableCell') && !currentEditor.isActive('tableHeader'))) return;
+    event.preventDefault();
+    if (event.shiftKey) currentEditor.chain().focus().goToPreviousCell().run();
+    else if (!currentEditor.chain().focus().goToNextCell().run()) currentEditor.chain().focus().addRowAfter().goToNextCell().run();
+  }
+
+  return <div className={expanded ? 'editor-expand-backdrop' : undefined}>
+  <div className={`editor-wrap ${expanded ? 'editor-expanded' : ''}`}>
+    <div className="editor-toolbar-top"><span className="editor-toolbar-title">Message</span><span className="editor-toolbar-hint">Rich text <button type="button" className="editor-expand-btn" onClick={() => setExpanded((current) => !current)} aria-label={expanded ? 'Exit expanded editor' : 'Expand editor'} title={expanded ? 'Exit expanded editor' : 'Expand editor'}>{expanded ? '↙' : '⛶'}</button></span></div>
     <div className="editor-tools" role="toolbar" aria-label="Formatting tools">
       {tools.map((tool) => <button type="button" key={tool.title} title={tool.title} aria-label={tool.title} className={`${tool.active ? 'is-active ' : ''}${tool.className}`} onClick={tool.action}>{tool.label}</button>)}
       <span className="editor-divider" />
-      <button type="button" title="Add link" aria-label="Add link" onClick={() => { const url = window.prompt('Paste a link'); if (url) editor.chain().focus().setLink({ href: url }).run(); }}><Icon name="link" size={14} /></button>
+      <button type="button" title="Add link" aria-label="Add link" onClick={openLinkEditor}><Icon name="link" size={14} /></button>
       <button type="button" title="Attach an image" aria-label="Attach an image" onClick={() => { setAccept('image/*'); fileInput.current?.click(); }} disabled={uploading}><Icon name="image" size={14} /></button>
       <button type="button" title="Attach a document" aria-label="Attach a document" onClick={() => { setAccept('.pdf,.doc,.docx'); fileInput.current?.click(); }} disabled={uploading}><Icon name="file" size={14} /></button>
+      <button type="button" title="Insert KaTeX formula" aria-label="Insert formula" onClick={() => setMathOpen(true)}>∑</button>
+      <input className="editor-color-input" type="color" defaultValue="#238985" title="Text color" aria-label="Text color" onMouseDown={(event) => event.preventDefault()} onChange={(event) => editor.chain().focus().setMark('textColor', { color: event.target.value }).run()} />
       <span className="editor-divider" />
       <TablePicker onInsert={(rows, cols) => editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run()} />
-      <button type="button" title="Add row after current row" aria-label="Add row" onClick={() => editor.chain().focus().addRowAfter().run()} disabled={!inTable}>+row</button>
-      <button type="button" title="Add column after current column" aria-label="Add column" onClick={() => editor.chain().focus().addColumnAfter().run()} disabled={!inTable}>+col</button>
-      <button type="button" title="Delete current table" aria-label="Delete table" onClick={() => editor.chain().focus().deleteTable().run()} disabled={!inTable}>×table</button>
       <span className="editor-divider" />
       <button type="button" title="Undo" aria-label="Undo" onClick={() => editor.chain().focus().undo().run()}>↶</button>
       <button type="button" title="Redo" aria-label="Redo" onClick={() => editor.chain().focus().redo().run()}>↷</button>
     </div>
+    {imageSelection && <div className="editor-image-controls" role="toolbar" aria-label="Image controls">
+      <span className="editor-image-controls-title">Image</span>
+      <label>Width <input type="number" min="80" max="2400" value={Number(imageSelection.attrs.width) || ''} onChange={(event) => updateImageAttributes({ width: event.target.value ? Math.max(80, Number(event.target.value)) : null })} /></label>
+      <label>Height <input type="number" min="50" max="2400" value={Number(imageSelection.attrs.height) || ''} onChange={(event) => updateImageAttributes({ height: event.target.value ? Math.max(50, Number(event.target.value)) : null })} /></label>
+      <button type="button" className={imageSelection.attrs.crop === true ? 'is-active' : ''} onClick={toggleImageCrop}>{imageSelection.attrs.crop === true ? 'Use full image' : 'Crop image'}</button>
+      {imageSelection.attrs.crop === true && <div className="editor-image-position" aria-label="Crop position">
+        {(['25% 25%', '50% 50%', '75% 75%'] as const).map((position) => <button type="button" key={position} className={imageSelection.attrs.objectPosition === position ? 'is-active' : ''} onClick={() => updateImageAttributes({ objectPosition: position })}>{position === '25% 25%' ? 'Top left' : position === '75% 75%' ? 'Bottom right' : 'Center'}</button>)}
+      </div>}
+    </div>}
     <input ref={fileInput} type="file" accept={accept} hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ''; }} />
     {uploading && <div className="editor-uploading"><Spinner /> Uploading attachment…</div>}
-    <EditorContent editor={editor} className="editor-content" />
+    {uploadError && <div className="editor-upload-error" role="status">{uploadError}</div>}
+    <div className="editor-content-shell" onContextMenu={openTableMenu} onClick={() => contextMenu && setContextMenu(null)}>
+      <EditorContent editor={editor} className="editor-content" onKeyDown={handleEditorKeyDown} />
+    </div>
+    {contextMenu && <TableContextMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)} commands={{ addRowBefore: () => tableCommand(() => editor.chain().focus().addRowBefore().run()), addRowAfter: () => tableCommand(() => editor.chain().focus().addRowAfter().run()), addColumnBefore: () => tableCommand(() => editor.chain().focus().addColumnBefore().run()), addColumnAfter: () => tableCommand(() => editor.chain().focus().addColumnAfter().run()), deleteRow: () => tableCommand(() => editor.chain().focus().deleteRow().run()), deleteColumn: () => tableCommand(() => editor.chain().focus().deleteColumn().run()), deleteTable: () => tableCommand(() => editor.chain().focus().deleteTable().run()) }} />}
+    {linkOpen && <LinkEditor onClose={() => setLinkOpen(false)} onInsert={({ url, label }) => { const selection = linkSelection.current; const chain = editor.chain().focus(); if (selection) chain.setTextSelection(selection); if (label.trim()) chain.insertContent({ type: 'text', text: label.trim(), marks: [{ type: 'link', attrs: { href: url } }] }).run(); else chain.setLink({ href: url }).run(); setLinkOpen(false); }} />}
+    {mathOpen && <MathEditor onClose={() => setMathOpen(false)} onInsert={(latex) => { editor.chain().focus().insertContent({ type: 'math', attrs: { latex } }).run(); setMathOpen(false); }} />}
     <div className="editor-footer"><span>{wordCount} {wordCount === 1 ? 'word' : 'words'}</span><span>Autosaved while editing</span></div>
+  </div>
   </div>;
+}
+
+function LinkEditor({ onClose, onInsert }: { onClose: () => void; onInsert: (input: { url: string; label: string }) => void }) {
+  const [url, setUrl] = useState('https://');
+  const [label, setLabel] = useState('');
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="modal link-editor-modal" role="dialog" aria-modal="true"><div className="modal-header"><div><h2>Insert link</h2><p>Add a web address and choose the text staff will see.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close link dialog"><Icon name="close" size={18} /></button></div><div className="modal-body"><div className="form-group"><label className="form-label" htmlFor="rich-editor-link-label">Text to display</label><input id="rich-editor-link-label" className="form-input" value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Optional — keeps selected text if blank" autoFocus /></div><div className="form-group"><label className="form-label" htmlFor="rich-editor-link-url">Link URL</label><input id="rich-editor-link-url" className="form-input" type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com" required /></div></div><div className="modal-footer"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button type="button" className="primary-btn" disabled={!url.trim() || url.trim() === 'https://'} onClick={() => onInsert({ url: url.trim(), label })}>Insert link</button></div></div></div>;
 }
 
 function TablePicker({ onInsert }: { onInsert: (rows: number, cols: number) => void }) {
   const pickerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState({ rows: 0, cols: 0 });
-  const maxRows = 8;
-  const maxCols = 10;
+  const [visibleRows, setVisibleRows] = useState(5);
+  const [visibleCols, setVisibleCols] = useState(5);
+  const [popoverPosition, setPopoverPosition] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
-    function close(event: PointerEvent) { if (pickerRef.current && !pickerRef.current.contains(event.target as Node)) setOpen(false); }
+    function close(event: PointerEvent) { if (pickerRef.current && !pickerRef.current.contains(event.target as Node)) { setOpen(false); setHovered({ rows: 0, cols: 0 }); setVisibleRows(5); setVisibleCols(5); } }
     window.addEventListener('pointerdown', close);
     return () => window.removeEventListener('pointerdown', close);
   }, []);
+
+  useEffect(() => {
+    if (!open) { setPopoverPosition(null); return; }
+    function positionPopover() {
+      const trigger = pickerRef.current?.querySelector<HTMLButtonElement>('.table-picker-trigger');
+      const popover = popoverRef.current;
+      if (!trigger || !popover) return;
+      const triggerRect = trigger.getBoundingClientRect();
+      const margin = 12;
+      const left = Math.max(margin, Math.min(triggerRect.left + triggerRect.width / 2 - popover.offsetWidth / 2, window.innerWidth - popover.offsetWidth - margin));
+      const below = triggerRect.bottom + 8;
+      const top = below + popover.offsetHeight <= window.innerHeight - margin ? below : Math.max(margin, triggerRect.top - popover.offsetHeight - 8);
+      setPopoverPosition({ top, left });
+    }
+    const frame = window.requestAnimationFrame(positionPopover);
+    window.addEventListener('resize', positionPopover);
+    return () => { window.cancelAnimationFrame(frame); window.removeEventListener('resize', positionPopover); };
+  }, [open, visibleRows, visibleCols, hovered.rows, hovered.cols]);
 
   function choose(rows: number, cols: number) {
     onInsert(rows, cols);
     setOpen(false);
     setHovered({ rows: 0, cols: 0 });
+    setVisibleRows(5);
+    setVisibleCols(5);
+  }
+
+  function hoverCell(rows: number, cols: number) {
+    setHovered({ rows, cols });
+    if (rows === visibleRows) setVisibleRows((current) => current + 1);
+    if (cols === visibleCols) setVisibleCols((current) => current + 1);
   }
 
   return <div className="table-picker" ref={pickerRef}>
     <button type="button" className="table-picker-trigger" title="Insert table" aria-label="Insert table" aria-expanded={open} onPointerDown={(event) => event.stopPropagation()} onClick={() => setOpen((current) => !current)}>▦</button>
-    {open && <div className="table-picker-popover" role="dialog" aria-label="Choose table size" onPointerDown={(event) => event.stopPropagation()}>
+    {open && <div ref={popoverRef} className="table-picker-popover" role="dialog" aria-label="Choose table size" onPointerDown={(event) => event.stopPropagation()} onPointerLeave={() => { setHovered({ rows: 0, cols: 0 }); setVisibleRows(5); setVisibleCols(5); }} style={{ position: 'fixed', top: popoverPosition?.top ?? 0, left: popoverPosition?.left ?? 0, visibility: popoverPosition ? 'visible' : 'hidden' }}>
       <div className="table-picker-label">{hovered.rows && hovered.cols ? `${hovered.cols} × ${hovered.rows}` : 'Choose table size'}</div>
-      <div className="table-picker-grid" role="grid" aria-label="Table dimensions">
-        {Array.from({ length: maxRows }, (_, row) => Array.from({ length: maxCols }, (_, col) => {
+      <div className="table-picker-grid" role="grid" aria-label="Table dimensions" style={{ gridTemplateColumns: `repeat(${visibleCols}, 16px)` }}>
+        {Array.from({ length: visibleRows }, (_, row) => Array.from({ length: visibleCols }, (_, col) => {
           const rows = row + 1; const cols = col + 1; const active = rows <= hovered.rows && cols <= hovered.cols;
-          return <button key={`${rows}-${cols}`} type="button" role="gridcell" className={active ? 'is-selected' : ''} aria-label={`${cols} columns by ${rows} rows`} onPointerDown={(event) => { event.preventDefault(); setHovered({ rows, cols }); }} onPointerEnter={() => setHovered({ rows, cols })} onPointerUp={() => choose(rows, cols)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(rows, cols); } }} />;
+          return <button key={`${rows}-${cols}`} type="button" role="gridcell" className={active ? 'is-selected' : ''} aria-label={`${cols} columns by ${rows} rows`} onPointerDown={(event) => { event.preventDefault(); hoverCell(rows, cols); }} onPointerEnter={() => hoverCell(rows, cols)} onPointerUp={() => choose(rows, cols)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(rows, cols); } }} />;
         }))}
       </div>
       <div className="table-picker-help">Drag across the grid, then release</div>
     </div>}
   </div>;
+}
+
+function TableContextMenu({ x, y, onClose, commands }: { x: number; y: number; onClose: () => void; commands: Record<string, () => void> }) {
+  const items = [
+    ['addRowBefore', 'Insert row above'], ['addRowAfter', 'Insert row below'],
+    ['addColumnBefore', 'Insert column left'], ['addColumnAfter', 'Insert column right'],
+    ['deleteRow', 'Delete row'], ['deleteColumn', 'Delete column'], ['deleteTable', 'Delete table']
+  ] as const;
+  return <div className="table-context-menu" role="menu" style={{ left: x, top: y }} onMouseDown={(event) => event.preventDefault()}>{items.map(([key, label]) => <button key={key} type="button" role="menuitem" onClick={() => { commands[key](); onClose(); }}>{label}</button>)}</div>;
+}
+
+function MathEditor({ onClose, onInsert }: { onClose: () => void; onInsert: (latex: string) => void }) {
+  const [latex, setLatex] = useState('\\frac{a}{b}');
+  let preview = '';
+  try { preview = katex.renderToString(latex || 'x', { throwOnError: false, displayMode: true }); } catch { preview = '<span class="katex-error">Invalid formula</span>'; }
+  return <div className="math-editor-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="math-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="math-editor-title"><div className="modal-header"><div><h2 id="math-editor-title">Insert formula</h2><p>Enter KaTeX syntax and preview it before inserting.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close formula editor"><Icon name="close" size={18} /></button></div><div className="math-editor-body"><label className="form-label" htmlFor="math-editor-input">KaTeX</label><textarea id="math-editor-input" className="form-input math-editor-input" value={latex} onChange={(event) => setLatex(event.target.value)} rows={3} autoFocus placeholder="e.g. \\sum_{i=1}^{n} i" /><div className="math-preview" dangerouslySetInnerHTML={{ __html: preview }} /></div><div className="modal-footer"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button type="button" className="primary-btn" onClick={() => onInsert(latex.trim() || 'x')} disabled={!latex.trim()}>Insert formula</button></div></div></div>;
 }

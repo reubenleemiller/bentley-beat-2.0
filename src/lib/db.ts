@@ -23,8 +23,14 @@ export async function getDb(): Promise<Db> {
       db.collection('notifications').createIndex({ recipientId: 1, status: 1, createdAt: -1 }),
       db.collection('digestDeliveries').createIndex({ userId: 1, periodKey: 1 }, { unique: true }),
       db.collection('auditDigestDeliveries').createIndex({ userId: 1, periodKey: 1 }, { unique: true }),
+      db.collection('siteSettings').createIndex({ id: 1 }, { unique: true }),
       db.collection('emailVerifications').createIndex({ tokenHash: 1 }, { unique: true }),
       db.collection('emailVerifications').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection('passwordResets').createIndex({ tokenHash: 1 }, { unique: true }),
+      db.collection('passwordResets').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection('staffInvitations').createIndex({ tokenHash: 1 }, { unique: true }),
+      db.collection('staffInvitations').createIndex({ email: 1 }),
+      db.collection('staffInvitations').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection('attachments').createIndex({ postId: 1, createdAt: -1 }),
       db.collection('bookmarks').createIndex({ userId: 1, postId: 1 }, { unique: true })
     ]).then(() => undefined);

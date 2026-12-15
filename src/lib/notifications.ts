@@ -36,7 +36,7 @@ export async function retryQueuedNotifications(limit = 100) {
 
 async function deliverImmediateNotification(notification: any, post: PostLike, board: BoardLike, notifications: any) {
   try {
-    await sendPostEmail(notification.recipientEmail, `${board.name}: ${post.title}`, postEmailHtml({ boardName: board.name, title: post.title, author: post.authorName, preview: post.searchText.slice(0, 240), boardId: board.id, postId: post.id, pinned: post.pinned }));
+    await sendPostEmail(notification.recipientEmail, `${board.name}: ${post.title}`, await postEmailHtml({ boardName: board.name, title: post.title, author: post.authorName, preview: post.searchText.slice(0, 240), boardId: board.id, postId: post.id, pinned: post.pinned }));
     await notifications.updateOne({ id: notification.id }, { $set: { status: 'delivered', deliveredAt: new Date() }, $inc: { attempts: 1 } });
     return true;
   } catch (error) {
