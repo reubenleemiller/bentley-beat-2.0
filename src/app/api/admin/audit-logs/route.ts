@@ -10,7 +10,7 @@ export async function DELETE() {
   try {
     const user = await requireUser();
     if (user.role !== 'admin') return NextResponse.json({ error: 'Administrator access required.' }, { status: 403 });
-    await (await collection('auditLogs')).deleteMany({});
+    await Promise.all([(await collection('auditLogs')).deleteMany({}), (await collection('auditDigestDeliveries')).deleteMany({})]);
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: 'Unable to clear audit events.' }, { status: 500 });

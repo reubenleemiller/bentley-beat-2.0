@@ -15,11 +15,13 @@ export async function POST(request: Request) {
     const fileValue = form.get('file');
     const file = fileValue && typeof fileValue === 'object' && 'arrayBuffer' in fileValue && typeof fileValue.arrayBuffer === 'function' ? fileValue as File : null;
     const postId = form.get('postId');
+    const purpose = form.get('purpose');
+    const isProfileAvatar = purpose === 'profile-avatar';
     if (postId && typeof postId === 'string') {
       const post = await (await collection<any>('posts')).findOne({ id: postId, authorId: user.id, deletedAt: { $exists: false } });
       if (!post && user.role !== 'admin') return NextResponse.json({ error: 'You can only attach files to your own posts.' }, { status: 403 });
     }
-    if (!file || !allowedTypes.has(file.type) || file.size <= 0 || file.size > maxBytes) return NextResponse.json({ error: 'File type or size is not allowed. Maximum size is 15 MB.' }, { status: 400 });
+    if (!file || !allowedTypes.has(file.type) || file.size <= 0 || file.size > maxBytes || (isProfileAvatar && !file.type.startsWith('image/'))) return NextResponse.json({ error: isProfileAvatar ? 'Choose a JPG, PNG, or WebP profile picture up to 15 MB.' : 'File type or size is not allowed. Maximum size is 15 MB.' }, { status: 400 });
     const bytes = Buffer.from(await file.arrayBuffer());
     if (!hasExpectedSignature(file.type, bytes)) return NextResponse.json({ error: 'The file contents do not match the selected file type.' }, { status: 400 });
     const safeName = file.name.replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 180) || 'attachment';
@@ -27,8 +29,10 @@ export async function POST(request: Request) {
     const stream = bucket.openUploadStreamWithId(id, safeName, { contentType: file.type, metadata: { uploadedBy: user.id, createdAt: now } });
     stream.end(bytes);
     await new Promise<void>((resolve, reject) => { stream.once('finish', () => resolve()); stream.once('error', reject); });
-    await (await collection('attachments')).insertOne({ id: id.toHexString(), gridFsId: id, fileName: safeName, contentType: file.type, fileSize: file.size, uploadedBy: user.id, postId: typeof postId === 'string' ? postId : null, createdAt: now });
-    return NextResponse.json({ attachment: { id: id.toHexString(), fileName: safeName, contentType: file.type, fileSize: file.size, url: `/api/uploads/${id.toHexString()}` } }, { status: 201 });
+    const url = `/api/uploads/${id.toHexString()}`;
+    await (await collection('attachments')).insertOne({ id: id.toHexString(), gridFsId: id, fileName: safeName, contentType: file.type, fileSize: file.size, uploadedBy: user.id, postId: typeof postId === 'string' ? postId : null, profileUserId: isProfileAvatar ? user.id : null, createdAt: now });
+    if (isProfileAvatar) await (await collection('users')).updateOne({ id: user.id }, { $set: { avatarUrl: url, updatedAt: now } });
+    return NextResponse.json({ attachment: { id: id.toHexString(), fileName: safeName, contentType: file.type, fileSize: file.size, url } }, { status: 201 });
   } catch { return NextResponse.json({ error: 'Unable to upload file.' }, { status: 400 }); }
 }
 

@@ -25,7 +25,8 @@ export async function POST(request: Request) {
     stage = 'database';
     const users = await collection('users');
     if (await users.findOne({ email })) return NextResponse.json({ error: 'An account with this email already exists.', code: 'ACCOUNT_EXISTS' }, { status: 409 });
-    const user = { id: crypto.randomUUID(), name: input.name, email, passwordHash: await hashPassword(input.password), role: 'teacher' as const, status: 'pending_verification' as const, timezone: 'America/Edmonton', createdAt: new Date(), updatedAt: new Date() };
+    const nameParts = input.name.trim().split(/\s+/); const firstName = nameParts.shift() || ''; const lastName = nameParts.join(' ');
+    const user = { id: crypto.randomUUID(), name: input.name, firstName, lastName, email, passwordHash: await hashPassword(input.password), role: 'teacher' as const, status: 'pending_verification' as const, timezone: 'America/Edmonton', createdAt: new Date(), updatedAt: new Date() };
     let userInserted = false;
     const rawToken = crypto.randomBytes(32).toString('hex');
     try {
