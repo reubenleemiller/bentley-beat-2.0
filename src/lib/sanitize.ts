@@ -34,6 +34,12 @@ export function sanitizeHtml(value: string) {
           attrs.push(`style="${escapeAttribute(safeColor)}"`);
           return '';
         }
+        if (tag === 'tr') {
+          const safeHeight = attributeValue.split(';').map((part) => part.trim()).find((part) => /^height\s*:\s*\d{2,4}px$/i.test(part));
+          if (!safeHeight) return '';
+          attrs.push(`style="${escapeAttribute(safeHeight.toLowerCase())}"`);
+          return '';
+        }
         if (tag !== 'img') return '';
         const safeStyles = attributeValue.split(';').map((part) => part.trim()).filter((part) => {
           const [property, value] = part.split(':').map((item) => item.trim().toLowerCase());

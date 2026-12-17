@@ -27,21 +27,39 @@ const TextColor = Mark.create({
   renderHTML({ HTMLAttributes }) { return ['span', { style: `color: ${HTMLAttributes.color}` }, 0]; }
 });
 
+const ResizableTableRow = TableRow.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      rowHeight: {
+        default: null,
+        parseHTML: (element) => Number.parseInt(element.getAttribute('data-row-height') || element.style.height, 10) || null,
+        renderHTML: (attributes) => attributes.rowHeight ? { 'data-row-height': attributes.rowHeight, style: `height: ${attributes.rowHeight}px` } : {}
+      }
+    };
+  }
+});
+
 const MathNode = TiptapNode.create({
   name: 'math',
   group: 'inline',
   inline: true,
   atom: true,
   selectable: true,
-  addAttributes() { return { latex: { default: 'x' } }; },
+  addAttributes() {
+    return {
+      latex: { default: 'x', parseHTML: (element) => element.getAttribute('data-math') || 'x' },
+      display: { default: false, parseHTML: (element) => element.getAttribute('data-display') === 'true' }
+    };
+  },
   parseHTML() { return [{ tag: 'span[data-math]' }]; },
-  renderHTML({ node }) { return ['span', { class: 'math-formula', 'data-math': node.attrs.latex }, node.attrs.latex]; },
+  renderHTML({ node }) { return ['span', { class: `math-formula${node.attrs.display ? ' math-formula-display' : ''}`, 'data-math': node.attrs.latex, ...(node.attrs.display ? { 'data-display': 'true' } : {}) }, node.attrs.latex]; },
   addNodeView() {
     return ({ node }) => {
       const dom = document.createElement('span');
-      dom.className = 'math-formula'; dom.dataset.math = node.attrs.latex; dom.contentEditable = 'false'; dom.setAttribute('aria-label', `Formula ${node.attrs.latex}`);
-      katex.render(node.attrs.latex, dom, { throwOnError: false });
-      return { dom };
+      dom.className = `math-formula${node.attrs.display ? ' math-formula-display' : ''}`; dom.dataset.math = node.attrs.latex; dom.contentEditable = 'false'; dom.setAttribute('aria-label', `Formula ${node.attrs.latex}`);
+      katex.render(node.attrs.latex, dom, { throwOnError: false, displayMode: node.attrs.display });
+      return { dom, update(updatedNode) { if (updatedNode.type.name !== 'math') return false; dom.className = `math-formula${updatedNode.attrs.display ? ' math-formula-display' : ''}`; dom.dataset.math = updatedNode.attrs.latex; katex.render(updatedNode.attrs.latex, dom, { throwOnError: false, displayMode: updatedNode.attrs.display }); return true; } };
     };
   }
 });
@@ -198,7 +216,7 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       ImageNode,
       Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
       Table.configure({ resizable: true, allowTableNodeSelection: true, HTMLAttributes: { class: 'editor-table' } }),
-      TableRow,
+      ResizableTableRow,
       TableHeader,
       TableCell,
       Placeholder.configure({ placeholder: 'Share an update, question, or useful resource with your colleagues…' })
@@ -239,8 +257,7 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
     { label: 'H', title: 'Heading', className: '', action: () => run(() => editor.chain().focus().toggleHeading({ level: 2 }).run()), active: editor.isActive('heading', { level: 2 }) },
     { label: '•', title: 'Bullet list', className: '', action: () => run(() => editor.chain().focus().toggleBulletList().run()), active: editor.isActive('bulletList') },
     { label: '1.', title: 'Numbered list', className: '', action: () => run(() => editor.chain().focus().toggleOrderedList().run()), active: editor.isActive('orderedList') },
-    { label: '“', title: 'Quote', className: '', action: () => run(() => editor.chain().focus().toggleBlockquote().run()), active: editor.isActive('blockquote') },
-    { label: '▰', title: 'Highlight selection', className: 'format-highlight', action: () => run(() => editor.chain().focus().toggleHighlight({ color: '#fff2a8' }).run()), active: editor.isActive('highlight') }
+    { label: '“', title: 'Quote', className: '', action: () => run(() => editor.chain().focus().toggleBlockquote().run()), active: editor.isActive('blockquote') }
   ];
 
   async function upload(file: File) {
@@ -263,6 +280,31 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
   }
 
   function tableCommand(command: () => boolean) { command(); setContextMenu(null); }
+
+  function resizeSelectedColumn(delta: number) {
+    const currentEditor = editor;
+    if (!currentEditor) return;
+    const attrs = currentEditor.getAttributes(currentEditor.isActive('tableHeader') ? 'tableHeader' : 'tableCell');
+    const current = Array.isArray(attrs.colwidth) ? Number(attrs.colwidth[0]) : 140;
+    const width = Math.max(70, Math.min(640, (Number.isFinite(current) && current > 0 ? current : 140) + delta));
+    currentEditor.chain().focus().setCellAttribute('colwidth', [width]).run();
+  }
+
+  function resizeSelectedRow(delta: number) {
+    const currentEditor = editor;
+    if (!currentEditor) return;
+    const current = Number(currentEditor.getAttributes('tableRow').rowHeight) || 42;
+    const height = Math.max(30, Math.min(360, current + delta));
+    currentEditor.commands.command(({ state, tr }) => {
+      for (let depth = state.selection.$from.depth; depth > 0; depth--) {
+        const node = state.selection.$from.node(depth);
+        if (node.type.name !== 'tableRow') continue;
+        tr.setNodeMarkup(state.selection.$from.before(depth), undefined, { ...node.attrs, rowHeight: height });
+        return true;
+      }
+      return false;
+    });
+  }
 
   function updateImageAttributes(attributes: Record<string, unknown>) {
     if (!editor || !imageSelection) return;
@@ -313,6 +355,7 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       <button type="button" title="Attach a document" aria-label="Attach a document" onClick={() => { setAccept('.pdf,.doc,.docx'); fileInput.current?.click(); }} disabled={uploading}><Icon name="file" size={14} /></button>
       <button type="button" title="Insert KaTeX formula" aria-label="Insert formula" onClick={() => setMathOpen(true)}>∑</button>
       <input className="editor-color-input" type="color" defaultValue="#238985" title="Text color" aria-label="Text color" onMouseDown={(event) => event.preventDefault()} onChange={(event) => editor.chain().focus().setMark('textColor', { color: event.target.value }).run()} />
+      <HighlightPicker editor={editor} />
       <span className="editor-divider" />
       <TablePicker onInsert={(rows, cols) => editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run()} />
       <span className="editor-divider" />
@@ -334,11 +377,26 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
     <div className="editor-content-shell" onContextMenu={openTableMenu} onClick={() => contextMenu && setContextMenu(null)}>
       <EditorContent editor={editor} className="editor-content" onKeyDown={handleEditorKeyDown} />
     </div>
-    {contextMenu && <TableContextMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)} commands={{ addRowBefore: () => tableCommand(() => editor.chain().focus().addRowBefore().run()), addRowAfter: () => tableCommand(() => editor.chain().focus().addRowAfter().run()), addColumnBefore: () => tableCommand(() => editor.chain().focus().addColumnBefore().run()), addColumnAfter: () => tableCommand(() => editor.chain().focus().addColumnAfter().run()), deleteRow: () => tableCommand(() => editor.chain().focus().deleteRow().run()), deleteColumn: () => tableCommand(() => editor.chain().focus().deleteColumn().run()), deleteTable: () => tableCommand(() => editor.chain().focus().deleteTable().run()) }} />}
+    {contextMenu && <TableContextMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)} commands={{ addRowBefore: () => tableCommand(() => editor.chain().focus().addRowBefore().run()), addRowAfter: () => tableCommand(() => editor.chain().focus().addRowAfter().run()), addColumnBefore: () => tableCommand(() => editor.chain().focus().addColumnBefore().run()), addColumnAfter: () => tableCommand(() => editor.chain().focus().addColumnAfter().run()), makeColumnNarrower: () => { resizeSelectedColumn(-24); setContextMenu(null); }, makeColumnWider: () => { resizeSelectedColumn(24); setContextMenu(null); }, makeRowShorter: () => { resizeSelectedRow(-12); setContextMenu(null); }, makeRowTaller: () => { resizeSelectedRow(12); setContextMenu(null); }, deleteRow: () => tableCommand(() => editor.chain().focus().deleteRow().run()), deleteColumn: () => tableCommand(() => editor.chain().focus().deleteColumn().run()), deleteTable: () => tableCommand(() => editor.chain().focus().deleteTable().run()) }} />}
     {linkOpen && <LinkEditor onClose={() => setLinkOpen(false)} onInsert={({ url, label }) => { const selection = linkSelection.current; const chain = editor.chain().focus(); if (selection) chain.setTextSelection(selection); if (label.trim()) chain.insertContent({ type: 'text', text: label.trim(), marks: [{ type: 'link', attrs: { href: url } }] }).run(); else chain.setLink({ href: url }).run(); setLinkOpen(false); }} />}
-    {mathOpen && <MathEditor onClose={() => setMathOpen(false)} onInsert={(latex) => { editor.chain().focus().insertContent({ type: 'math', attrs: { latex } }).run(); setMathOpen(false); }} />}
+    {mathOpen && <MathEditor onClose={() => setMathOpen(false)} onInsert={({ latex, display }) => { editor.chain().focus().insertContent({ type: 'math', attrs: { latex, display } }).run(); setMathOpen(false); }} />}
     <div className="editor-footer"><span>{wordCount} {wordCount === 1 ? 'word' : 'words'}</span><span>Autosaved while editing</span></div>
   </div>
+  </div>;
+}
+
+function HighlightPicker({ editor }: { editor: any }) {
+  const [open, setOpen] = useState(false);
+  const colors = [
+    ['#fff2a8', 'Yellow'], ['#ffd6a5', 'Orange'], ['#ffc6d9', 'Pink'], ['#d7c8ff', 'Purple'],
+    ['#bdeeff', 'Blue'], ['#bfe9d4', 'Green'], ['#d9f0c1', 'Lime'], ['#e5e7eb', 'Grey']
+  ];
+  return <div className="highlight-picker">
+    <button type="button" className={`format-highlight ${editor.isActive('highlight') ? 'is-active' : ''}`} title="Highlight color" aria-label="Highlight color" aria-expanded={open} onClick={() => setOpen((current) => !current)}>▰</button>
+    {open && <div className="highlight-picker-popover" role="dialog" aria-label="Choose highlight color">
+      <span>Highlight</span><div className="highlight-swatch-grid">{colors.map(([color, label]) => <button key={color} type="button" title={label} aria-label={`${label} highlight`} className="highlight-swatch" style={{ background: color }} onMouseDown={(event) => event.preventDefault()} onClick={() => { editor.chain().focus().toggleHighlight({ color }).run(); setOpen(false); }} />)}</div>
+      <button type="button" className="highlight-clear" onClick={() => { editor.chain().focus().unsetHighlight().run(); setOpen(false); }}>Remove highlight</button>
+    </div>}
   </div>;
 }
 
@@ -414,14 +472,21 @@ function TableContextMenu({ x, y, onClose, commands }: { x: number; y: number; o
   const items = [
     ['addRowBefore', 'Insert row above'], ['addRowAfter', 'Insert row below'],
     ['addColumnBefore', 'Insert column left'], ['addColumnAfter', 'Insert column right'],
+    ['makeColumnNarrower', 'Make selected column narrower'], ['makeColumnWider', 'Make selected column wider'],
+    ['makeRowShorter', 'Make selected row shorter'], ['makeRowTaller', 'Make selected row taller'],
     ['deleteRow', 'Delete row'], ['deleteColumn', 'Delete column'], ['deleteTable', 'Delete table']
   ] as const;
   return <div className="table-context-menu" role="menu" style={{ left: x, top: y }} onMouseDown={(event) => event.preventDefault()}>{items.map(([key, label]) => <button key={key} type="button" role="menuitem" onClick={() => { commands[key](); onClose(); }}>{label}</button>)}</div>;
 }
 
-function MathEditor({ onClose, onInsert }: { onClose: () => void; onInsert: (latex: string) => void }) {
+function MathEditor({ onClose, onInsert }: { onClose: () => void; onInsert: (input: { latex: string; display: boolean }) => void }) {
   const [latex, setLatex] = useState('\\frac{a}{b}');
+  const [display, setDisplay] = useState(false);
+  const templates = [
+    ['Fraction', '\\frac{a}{b}'], ['Power', 'x^{2}'], ['Root', '\\sqrt{x}'], ['Sum', '\\sum_{i=1}^{n} i'],
+    ['Integral', '\\int_a^b f(x)\\,dx'], ['Matrix', '\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}'], ['Greek', '\\alpha + \\beta = \\gamma']
+  ];
   let preview = '';
-  try { preview = katex.renderToString(latex || 'x', { throwOnError: false, displayMode: true }); } catch { preview = '<span class="katex-error">Invalid formula</span>'; }
-  return <div className="math-editor-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="math-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="math-editor-title"><div className="modal-header"><div><h2 id="math-editor-title">Insert formula</h2><p>Enter KaTeX syntax and preview it before inserting.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close formula editor"><Icon name="close" size={18} /></button></div><div className="math-editor-body"><label className="form-label" htmlFor="math-editor-input">KaTeX</label><textarea id="math-editor-input" className="form-input math-editor-input" value={latex} onChange={(event) => setLatex(event.target.value)} rows={3} autoFocus placeholder="e.g. \\sum_{i=1}^{n} i" /><div className="math-preview" dangerouslySetInnerHTML={{ __html: preview }} /></div><div className="modal-footer"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button type="button" className="primary-btn" onClick={() => onInsert(latex.trim() || 'x')} disabled={!latex.trim()}>Insert formula</button></div></div></div>;
+  try { preview = katex.renderToString(latex || 'x', { throwOnError: false, displayMode: display }); } catch { preview = '<span class="katex-error">Invalid formula</span>'; }
+  return <div className="math-editor-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="math-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="math-editor-title"><div className="modal-header"><div><h2 id="math-editor-title">Formula builder</h2><p>Use a template or write KaTeX, then check the live preview.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close formula editor"><Icon name="close" size={18} /></button></div><div className="math-editor-body"><div className="math-template-grid">{templates.map(([label, value]) => <button key={label} type="button" onClick={() => setLatex(value)}>{label}</button>)}</div><label className="form-label" htmlFor="math-editor-input">KaTeX</label><textarea id="math-editor-input" className="form-input math-editor-input" value={latex} onChange={(event) => setLatex(event.target.value)} rows={4} autoFocus placeholder="e.g. \\sum_{i=1}^{n} i" /><label className="math-display-toggle"><input type="checkbox" checked={display} onChange={(event) => setDisplay(event.target.checked)} /> Display as a centred equation</label><div className="math-preview" dangerouslySetInnerHTML={{ __html: preview }} /></div><div className="modal-footer"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button type="button" className="primary-btn" onClick={() => onInsert({ latex: latex.trim() || 'x', display })} disabled={!latex.trim()}>Insert formula</button></div></div></div>;
 }

@@ -1,12 +1,12 @@
-export type Role = 'teacher' | 'admin';
-export type NotificationFrequency = 'immediate' | 'daily' | 'none';
+export type Role = "teacher" | "admin";
+export type NotificationFrequency = "immediate" | "daily" | "none";
 
 export type Board = {
   id: string;
   name: string;
   description: string;
   category: string;
-  colour: 'mint' | 'gold' | 'lilac' | 'blue' | 'coral';
+  colour: "mint" | "gold" | "lilac" | "blue" | "coral";
   owner: string;
   initials: string;
   subscribers: number;
@@ -17,7 +17,8 @@ export type Board = {
   locked?: boolean;
   ownerId?: string;
   schoolYearId?: string;
-  notificationFrequency?: 'immediate' | 'daily' | 'none';
+  notificationFrequency?: "immediate" | "daily" | "none";
+  allThreadReplies?: boolean;
 };
 
 export type Post = {
@@ -28,13 +29,18 @@ export type Post = {
   body: string;
   author: string;
   initials: string;
-  avatar: 'peach' | 'teal' | 'gold' | 'lavender';
+  avatar: "peach" | "teal" | "gold" | "lavender";
+  avatarUrl?: string;
   published: string;
   time: string;
   replies: number;
   pinned?: boolean;
   unread?: boolean;
   contentHtml?: string;
+  replySearchPreview?: string;
 };
 
-export type Activity = Post & { boardName: string; boardColour: Board['colour'] };
+export type Activity = Post & {
+  boardName: string;
+  boardColour: Board["colour"];
+};
