@@ -224,7 +224,7 @@ LICENSE                GNU Affero General Public License v3.0
 
 ## License
 
-Copyright (C) 2026 Reuben Miller.
+Copyright (C) 2026 Reuben Miller
 
 Staffroom is licensed under the [GNU Affero General Public License v3.0](./LICENSE), version 3 only (AGPL-3.0-only).
 
