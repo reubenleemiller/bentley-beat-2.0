@@ -459,21 +459,31 @@ export default function AdminConsole() {
     <>
       <div className="main-area" style={{ minHeight: "100vh" }}>
         <header className="topbar">
-          <div className="breadcrumb">
+          <div className="breadcrumb admin-breadcrumb">
             <SiteBrand settings={siteSettings} className="admin-top-brand" />
-            <span style={{ margin: "0 8px", color: "#b3bdbc" }}>/</span>Admin
-            console
+            <span
+              className="admin-breadcrumb-separator"
+              style={{ margin: "0 8px", color: "#b3bdbc" }}
+            >
+              /
+            </span>
+            <span className="admin-breadcrumb-label">Admin console</span>
           </div>
           <div className="top-actions">
             <button
-              className="secondary-btn"
+              className="secondary-btn admin-back-button"
+              aria-label="Back to workspace"
+              title="Back to workspace"
               onClick={() =>
                 navigateAway(() => {
                   window.location.href = "/";
                 })
               }
             >
-              <Icon name="arrow" size={13} /> Back to {siteSettings.name}
+              <Icon name="arrow" size={13} />
+              <span className="admin-back-label">
+                Back to {siteSettings.name}
+              </span>
             </button>
             <button
               className="top-icon-btn"
