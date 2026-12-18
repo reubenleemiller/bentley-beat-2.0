@@ -2101,7 +2101,7 @@ button {
     left: 0;
     z-index: 21;
     display: none;
-    max-height: calc(100dvh - 66px);
+    max-height: calc(100dvh - 68px);
     overflow-y: auto;
     padding: 8px 16px 16px;
     background: var(--navy);
@@ -4093,7 +4093,7 @@ select.form-input {
     position: sticky;
     top: 0;
     z-index: 20;
-    overflow-x: auto;
+    overflow: visible;
     gap: 6px;
     height: 68px;
     padding: 0 14px;
