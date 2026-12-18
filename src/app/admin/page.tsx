@@ -459,21 +459,31 @@ export default function AdminConsole() {
     <>
       <div className="main-area" style={{ minHeight: "100vh" }}>
         <header className="topbar">
-          <div className="breadcrumb">
+          <div className="breadcrumb admin-breadcrumb">
             <SiteBrand settings={siteSettings} className="admin-top-brand" />
-            <span style={{ margin: "0 8px", color: "#b3bdbc" }}>/</span>Admin
-            console
+            <span
+              className="admin-breadcrumb-separator"
+              style={{ margin: "0 8px", color: "#b3bdbc" }}
+            >
+              /
+            </span>
+            <span className="admin-breadcrumb-label">Admin console</span>
           </div>
           <div className="top-actions">
             <button
-              className="secondary-btn"
+              className="secondary-btn admin-back-button"
+              aria-label="Back to workspace"
+              title="Back to workspace"
               onClick={() =>
                 navigateAway(() => {
                   window.location.href = "/";
                 })
               }
             >
-              <Icon name="arrow" size={13} /> Back to {siteSettings.name}
+              <Icon name="arrow" size={13} />
+              <span className="admin-back-label">
+                Back to {siteSettings.name}
+              </span>
             </button>
             <button
               className="top-icon-btn"
@@ -548,6 +558,9 @@ export default function AdminConsole() {
           )}
           {tab === "overview" && (
             <Overview
+              navigateToTab={(nextTab) =>
+                navigateAway(() => setTab(nextTab))
+              }
               users={users}
               boards={boards}
               years={years}
@@ -1171,6 +1184,7 @@ function BusyButton({
   );
 }
 function Overview({
+  navigateToTab,
   users,
   boards,
   years,
@@ -1180,6 +1194,7 @@ function Overview({
   requestDeleteAnnouncements,
   busy,
 }: {
+  navigateToTab: (tab: Tab) => void;
   users: User[];
   boards: Board[];
   years: Year[];
@@ -1223,26 +1238,42 @@ function Overview({
   return (
     <>
       <div className="stats-grid">
-        <div className="stat-card">
+        <button
+          type="button"
+          className="stat-card stat-card-button"
+          onClick={() => navigateToTab("users")}
+        >
           <span className="stat-label">Active staff</span>
           <div className="stat-value">
             {users.filter((user) => user.status === "active").length}
           </div>
-        </div>
-        <div className="stat-card">
+        </button>
+        <button
+          type="button"
+          className="stat-card stat-card-button"
+          onClick={() => navigateToTab("boards")}
+        >
           <span className="stat-label">Message boards</span>
           <div className="stat-value">{boards.length}</div>
-        </div>
-        <div className="stat-card">
+        </button>
+        <button
+          type="button"
+          className="stat-card stat-card-button"
+          onClick={() => navigateToTab("years")}
+        >
           <span className="stat-label">Active school years</span>
           <div className="stat-value">
             {years.filter((year) => !year.archived).length}
           </div>
-        </div>
-        <div className="stat-card">
+        </button>
+        <button
+          type="button"
+          className="stat-card stat-card-button"
+          onClick={() => navigateToTab("audit")}
+        >
           <span className="stat-label">Audit events</span>
           <div className="stat-value">{logs.length}</div>
-        </div>
+        </button>
       </div>
       <form
         className="panel"

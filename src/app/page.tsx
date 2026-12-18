@@ -836,6 +836,11 @@ function Sidebar({
   onNewBoard: () => void;
 }) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showMobileNav, setShowMobileNav] = useState(false);
+  function navigateToView(nextView: View) {
+    setShowMobileNav(false);
+    setView(nextView);
+  }
   useEffect(() => {
     if (!showProfileMenu) return;
     const close = (event: PointerEvent) => {
@@ -852,88 +857,110 @@ function Sidebar({
   return (
     <aside className="sidebar">
       <SiteBrand settings={site} />
-      <p className="nav-label">Workspace</p>
-      <NavItem
-        icon="home"
-        label="Overview"
-        active={view === "home"}
-        onClick={() => setView("home")}
-      />
-      <NavItem
-        icon="boards"
-        label="Message boards"
-        active={view === "boards"}
-        count={boards.reduce((total, board) => total + board.unread, 0)}
-        onClick={() => setView("boards")}
-      />
-      <NavItem
-        icon="bookmark"
-        label="Saved posts"
-        active={view === "bookmarks"}
-        onClick={() => setView("bookmarks")}
-      />
-      <button className="sidebar-create" onClick={onNewBoard}>
-        <Icon name="plus" size={14} /> Create a board
+      <button
+        type="button"
+        className="mobile-nav-toggle"
+        aria-label={showMobileNav ? "Close navigation menu" : "Open navigation menu"}
+        aria-expanded={showMobileNav}
+        aria-controls="sidebar-navigation"
+        onClick={() => setShowMobileNav((current) => !current)}
+      >
+        <Icon name="menu" size={19} />
       </button>
-      <p className="nav-label" style={{ marginTop: 28 }}>
-        Your school
-      </p>
-      {user.role === "admin" && (
+      <div
+        id="sidebar-navigation"
+        className={`sidebar-navigation ${showMobileNav ? "is-open" : ""}`}
+      >
+        <p className="nav-label">Workspace</p>
+        <NavItem
+          icon="home"
+          label="Overview"
+          active={view === "home"}
+          onClick={() => navigateToView("home")}
+        />
+        <NavItem
+          icon="boards"
+          label="Message boards"
+          active={view === "boards"}
+          count={boards.reduce((total, board) => total + board.unread, 0)}
+          onClick={() => navigateToView("boards")}
+        />
+        <NavItem
+          icon="bookmark"
+          label="Saved posts"
+          active={view === "bookmarks"}
+          onClick={() => navigateToView("bookmarks")}
+        />
+        <button
+          className="sidebar-create"
+          onClick={() => {
+            setShowMobileNav(false);
+            onNewBoard();
+          }}
+        >
+          <Icon name="plus" size={14} /> Create a board
+        </button>
+        <p className="nav-label" style={{ marginTop: 28 }}>
+          Your school
+        </p>
+        {user.role === "admin" && (
+          <NavItem
+            icon="settings"
+            label="Admin console"
+            onClick={() => {
+              setShowMobileNav(false);
+              window.location.href = "/admin";
+            }}
+          />
+        )}
+        <NavItem
+          icon="archive"
+          label="Past school years"
+          active={view === "archive"}
+          onClick={() => navigateToView("archive")}
+        />
         <NavItem
           icon="settings"
-          label="Admin console"
-          onClick={() => {
-            window.location.href = "/admin";
-          }}
+          label="Preferences"
+          active={view === "settings"}
+          onClick={() => navigateToView("settings")}
         />
-      )}
-      <NavItem
-        icon="archive"
-        label="Past school years"
-        active={view === "archive"}
-        onClick={() => setView("archive")}
-      />
-      <NavItem
-        icon="settings"
-        label="Preferences"
-        active={view === "settings"}
-        onClick={() => setView("settings")}
-      />
-      <div className="sidebar-spacer" />
-      <div className="school-switcher">
-        <span className="school-switcher-label">Signed in as</span>
-        <strong>
-          {user.role === "admin"
-            ? "Administrator"
-            : user.staffRole || "Teacher"}
-        </strong>
-      </div>
-      <div
-        className="user-mini"
-        onClick={(event) => {
-          if ((event.target as HTMLElement).closest(".user-menu")) return;
-          setShowProfileMenu((current) => !current);
-        }}
-      >
-        <span className="avatar">
-          {user.avatarUrl ? (
-            <img src={user.avatarUrl} alt="" />
-          ) : (
-            initials(user.name)
-          )}
-        </span>
-        <span>
-          <span className="user-mini-name">{user.name}</span>
-          <span className="user-mini-role">{user.email}</span>
-        </span>
-        <button
-          className="user-menu"
-          aria-label="Sign out"
-          title="Sign out"
-          onClick={logout}
+        <div className="sidebar-spacer" />
+        <div className="school-switcher">
+          <span className="school-switcher-label">Signed in as</span>
+          <strong>
+            {user.role === "admin"
+              ? "Administrator"
+              : user.staffRole || "Teacher"}
+          </strong>
+        </div>
+        <div
+          className="user-mini"
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest(".user-menu")) return;
+            setShowProfileMenu((current) => !current);
+          }}
         >
-          ↪
-        </button>
+          <span className="avatar">
+            {user.avatarUrl ? (
+              <img src={user.avatarUrl} alt="" />
+            ) : (
+              initials(user.name)
+            )}
+          </span>
+          <span>
+            <span className="user-mini-name">{user.name}</span>
+            <span className="user-mini-role">{user.email}</span>
+          </span>
+          <button
+            className="user-menu"
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={logout}
+          >
+            ↪
+          </button>
+        </div>
       </div>
       {showProfileMenu && (
         <div className="sidebar-profile-menu profile-menu">
