@@ -1914,11 +1914,6 @@ button {
   display: grid;
   justify-items: center;
   gap: 15px;
-  padding: 22px 30px;
-  border: 1px solid rgba(17, 42, 48, 0.06);
-  border-radius: 18px;
-  background: rgba(251, 252, 250, 0.94);
-  box-shadow: 0 16px 42px rgba(17, 42, 48, 0.1);
 }
 @keyframes loader-shimmer {
   from {
