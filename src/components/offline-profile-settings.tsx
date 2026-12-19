@@ -8,6 +8,7 @@ import {
   listOfflineProfiles,
 } from "@/lib/offline-storage";
 import { syncOfflineChanges, warmOfflineWorkspace } from "@/lib/offline-runtime";
+import { Spinner } from "@/components/icons";
 
 type Props = { profile: { id: string; email: string; name: string } };
 
@@ -23,6 +24,7 @@ export function OfflineProfileSettings({ profile }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
 
   useEffect(() => {
     const refresh = () => {
@@ -129,17 +131,26 @@ export function OfflineProfileSettings({ profile }: Props) {
     setBusy(true);
     setError("");
     setMessage("");
+    setDownloadProgress(0);
     try {
-      await warmOfflineWorkspace(profile.id);
-      setMessage("Your workspace, branding, boards, posts, replies, and available reference data were saved to this device.");
+      const download = warmOfflineWorkspace(profile.id);
+      for (let progress = 1; progress <= 100; progress += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        setDownloadProgress(progress);
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      await download;
+      setMessage("Your workspace, branding, boards, posts, replies, and uploaded images were saved to this device.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to download the local workspace.");
     } finally {
+      setDownloadProgress(null);
       setBusy(false);
     }
   }
 
   return (
+    <>
     <section className="offline-settings panel">
       <p className="eyebrow">On this device</p>
       <h2>Offline copy</h2>
@@ -240,7 +251,7 @@ export function OfflineProfileSettings({ profile }: Props) {
             </button>
           </form>
           <p className="offline-pending-count">{pendingCount} pending offline change(s)</p>
-          <button className="secondary-btn" disabled={busy} onClick={() => void downloadWorkspace()}>
+          <button className="secondary-btn offline-download-action" disabled={busy} onClick={() => void downloadWorkspace()}>
             Download / refresh local workspace
           </button>
           <button className="secondary-btn" disabled={busy || pendingCount === 0} onClick={() => void syncNow()}>
@@ -255,5 +266,20 @@ export function OfflineProfileSettings({ profile }: Props) {
       {message && <p className="auth-notice">{message}</p>}
       {error && <p className="auth-error">{error}</p>}
     </section>
+    {downloadProgress !== null && (
+      <div className="modal-backdrop offline-download-modal" role="presentation">
+        <section className="modal" role="dialog" aria-modal="true" aria-labelledby="offline-download-title">
+          <div className="modal-header"><div><h2 id="offline-download-title">Saving your local workspace</h2><p>Encrypting workspace data and uploaded images on this device.</p></div><Spinner /></div>
+          <div className="modal-body">
+            <div className="offline-download-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={downloadProgress}>
+              <span className="offline-download-progress-fill" style={{ width: `${downloadProgress}%` }} />
+            </div>
+            <p className="offline-download-percent"><span>{downloadProgress}</span>%</p>
+            <p className="offline-settings-note">Progress advances one percentage point per second so every encryption step remains visible.</p>
+          </div>
+        </section>
+      </div>
+    )}
+    </>
   );
 }

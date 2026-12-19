@@ -247,7 +247,19 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
     );
     setAnnouncements(announcementData.announcements || []);
     syncNotifications(notificationData.notifications || [], { initial: true });
-    setPosts((bookmarkData.posts || []).map(mapPost));
+    let initialPosts = (bookmarkData.posts || []).map(mapPost);
+    if (offline) {
+      const boardPosts = await Promise.all((boardData.boards || []).map((board: Board) =>
+        fetch(`/api/boards/${board.id}/posts`)
+          .then((response) => response.ok ? response.json() : { posts: [] })
+          .catch(() => ({ posts: [] })),
+      ));
+      initialPosts = Array.from(new Map([
+        ...boardPosts.flatMap((data) => (data.posts || []).map(mapPost)),
+        ...initialPosts,
+      ].map((post) => [post.id, post])).values());
+    }
+    setPosts(initialPosts);
     setBookmarked((bookmarkData.posts || []).map((post: Post) => post.id));
     setSelectedBoardId((current) => current || boardData.boards?.[0]?.id || "");
   }
@@ -259,12 +271,12 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || offline) return;
     const poll = window.setInterval(() => {
       if (document.visibilityState === "visible") void refreshNotifications();
     }, 4000);
     return () => window.clearInterval(poll);
-  }, [user?.id]);
+  }, [offline, user?.id]);
 
   useEffect(() => {
     if (!offline || !user) return;
@@ -279,7 +291,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
   }, [offline, user?.id]);
 
   useEffect(() => {
-    if (!selectedBoardId || !boardSearch.trim()) {
+    if (offline || !selectedBoardId || !boardSearch.trim()) {
       setBoardSearchPostIds([]);
       setBoardReplySearchPreviews({});
       return;
@@ -310,7 +322,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
     return () => {
       cancelled = true;
     };
-  }, [boardSearch, selectedBoardId]);
+  }, [boardSearch, offline, selectedBoardId]);
 
   useEffect(
     () => () => {
@@ -331,6 +343,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
       setHighlightPostId(linkedPost || "");
       setView("boards");
     }
+    if (offline) return;
     const subscribed = boards.filter((board) => board.subscribed).slice(0, 12);
     void Promise.all(
       subscribed.map((board) =>
@@ -355,19 +368,19 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
         ),
       );
     });
-  }, [boards.length]);
+  }, [boards.length, offline]);
 
   useEffect(() => {
-    if (showNotifications) {
+    if (showNotifications && !offline) {
       void fetch("/api/notifications", { method: "POST" });
       setNotifications((current) =>
         current.map((item) => ({ ...item, status: "read" })),
       );
     }
-  }, [showNotifications]);
+  }, [offline, showNotifications]);
 
   useEffect(() => {
-    if (view !== "boards" || !selectedBoardId) return;
+    if (offline || view !== "boards" || !selectedBoardId) return;
     async function loadPosts() {
       const response = await fetch(`/api/boards/${selectedBoardId}/posts`);
       const data = await response.json();
@@ -384,7 +397,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
       );
     }
     void loadPosts();
-  }, [view, selectedBoardId]);
+  }, [offline, view, selectedBoardId]);
 
   function notify(message: string) {
     setToast(message);

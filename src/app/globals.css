@@ -4214,6 +4214,35 @@ select.form-input {
   margin: 16px 0;
   font-size: 12px;
 }
+.offline-settings .offline-download-action {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 10px;
+  padding: 10px 14px;
+}
+.offline-download-modal .modal {
+  width: min(440px, calc(100vw - 32px));
+}
+.offline-download-progress {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e5eeeb;
+}
+.offline-download-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--teal);
+  transition: width 180ms linear;
+}
+.offline-download-percent {
+  margin: 14px 0 6px;
+  color: var(--navy);
+  font-size: 26px;
+  font-weight: 700;
+  text-align: center;
+}
 .offline-settings .offline-settings-note {
   font-size: 11px;
 }

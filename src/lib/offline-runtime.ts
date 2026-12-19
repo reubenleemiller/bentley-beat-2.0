@@ -6,6 +6,7 @@ import {
   listOfflineOperations,
   listOfflineProfiles,
   readCachedResponse,
+  readCachedWorkspace,
   removeOfflineOperation,
   saveCachedResponse,
   updateOfflineOperation,
@@ -46,6 +47,49 @@ async function responseAsDataUrl(response: Response): Promise<string | null> {
   let binary = "";
   bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
   return `data:${contentType};base64,${btoa(binary)}`;
+}
+
+const uploadedImageUrl = /\/api\/uploads\/[a-f\d]{24}/gi;
+
+function collectUploadedImageUrls(value: unknown, urls: Set<string>): void {
+  if (typeof value === "string") {
+    for (const match of value.matchAll(uploadedImageUrl)) urls.add(match[0]);
+    return;
+  }
+  if (Array.isArray(value)) value.forEach((item) => collectUploadedImageUrls(item, urls));
+  else if (value && typeof value === "object") Object.values(value).forEach((item) => collectUploadedImageUrls(item, urls));
+}
+
+function replaceUploadedImageUrls(value: unknown, assets: Map<string, string>): unknown {
+  if (typeof value === "string")
+    return value.replace(uploadedImageUrl, (url) => assets.get(url) || url);
+  if (Array.isArray(value)) return value.map((item) => replaceUploadedImageUrls(item, assets));
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceUploadedImageUrls(item, assets)]));
+  return value;
+}
+
+async function localiseCachedImages(userId: string): Promise<void> {
+  if (!originalFetch) return;
+  const workspace = await readCachedWorkspace(userId);
+  const urls = new Set<string>();
+  workspace.forEach((item) => collectUploadedImageUrls(item.value, urls));
+  const assets = new Map<string, string>();
+  for (const url of urls) {
+    try {
+      const dataUrl = await responseAsDataUrl(await originalFetch(url, { credentials: "include", cache: "no-store" }));
+      if (dataUrl) assets.set(url, dataUrl);
+    } catch {
+      // Keep a non-image or unavailable URL untouched; the rest of the encrypted
+      // workspace remains usable.
+    }
+  }
+  if (!assets.size) return;
+  await Promise.all(workspace.map((item) => saveCachedResponse(
+    userId,
+    item.url,
+    replaceUploadedImageUrls(item.value, assets),
+  )));
 }
 
 function supportedOperation(path: string, method: string, body: any) {
@@ -223,6 +267,7 @@ export async function cachePendingResponses(userId: string): Promise<void> {
 export async function warmOfflineWorkspace(userId: string): Promise<void> {
   if (!originalFetch || !currentUser || currentUser.id !== userId || !isLocalCopyUnlocked(userId)) return;
   try {
+    await saveCachedResponse(userId, "/api/offline-profile", { user: currentUser });
     const boardsResponse = await originalFetch("/api/boards", { credentials: "include", cache: "no-store" });
     if (!boardsResponse.ok) return;
     const boards = await boardsResponse.json();
@@ -275,6 +320,7 @@ export async function warmOfflineWorkspace(userId: string): Promise<void> {
       const response = await originalFetch!(url, { credentials: "include", cache: "no-store" });
       if (response.ok) await saveCachedResponse(userId, url, await response.json());
     }));
+    await localiseCachedImages(userId);
   } catch {
     // A partially warmed encrypted cache is still useful; the next signed-in
     // request or unlock event will attempt the remaining responses again.
