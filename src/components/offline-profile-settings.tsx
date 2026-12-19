@@ -25,6 +25,7 @@ export function OfflineProfileSettings({ profile }: Props) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
 
   useEffect(() => {
     const refresh = () => {
@@ -79,8 +80,6 @@ export function OfflineProfileSettings({ profile }: Props) {
   }
 
   async function disable() {
-    if (!window.confirm(`Remove this device's cached content and ${pendingCount} pending change(s)?`))
-      return;
     setBusy(true);
     setError("");
     setMessage("");
@@ -88,6 +87,8 @@ export function OfflineProfileSettings({ profile }: Props) {
       await clearLocalCopy(profile.id);
       setEnabled(false);
       setPendingCount(0);
+      setDownloaded(false);
+      setShowRemoveConfirm(false);
       setMessage("The local copy and pending changes were removed.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to remove the local copy.");
@@ -170,7 +171,7 @@ export function OfflineProfileSettings({ profile }: Props) {
               return;
             }
             if (enabled) {
-              void disable();
+              setShowRemoveConfirm(true);
               return;
             }
             setSettingUp(false);
@@ -261,7 +262,7 @@ export function OfflineProfileSettings({ profile }: Props) {
           <button className="secondary-btn" disabled={busy || pendingCount === 0} onClick={() => void syncNow()}>
             Sync saved changes
           </button>
-          <button className="secondary-btn danger-action" disabled={busy} onClick={() => void disable()}>
+          <button className="secondary-btn danger-action" disabled={busy} onClick={() => setShowRemoveConfirm(true)}>
             Remove local copy
           </button>
         </>
@@ -283,6 +284,15 @@ export function OfflineProfileSettings({ profile }: Props) {
               <span><strong>{downloadProgress}</strong>%</span>
             </div>
           </div>
+        </section>
+      </div>
+    )}
+    {showRemoveConfirm && (
+      <div className="modal-backdrop" role="presentation">
+        <section className="modal" role="dialog" aria-modal="true" aria-labelledby="offline-remove-title">
+          <div className="modal-header"><div><h2 id="offline-remove-title">Remove local copy?</h2><p>{pendingCount} pending change(s) saved on this device will also be removed.</p></div><button className="modal-close" disabled={busy} onClick={() => setShowRemoveConfirm(false)} aria-label="Dismiss">×</button></div>
+          <div className="modal-body"><p>This removes the encrypted workspace and PIN from this device. It does not change your online account.</p></div>
+          <div className="modal-footer"><button className="secondary-btn" disabled={busy} onClick={() => setShowRemoveConfirm(false)}>Cancel</button><button className="secondary-btn danger-action" disabled={busy} onClick={() => void disable()}>Remove local copy</button></div>
         </section>
       </div>
     )}

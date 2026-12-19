@@ -4254,13 +4254,15 @@ select.form-input {
 .offline-download-circle > span {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
   color: var(--navy);
   font-size: 22px;
+  line-height: 1;
 }
 .offline-download-circle > span strong {
-  margin-right: 1px;
+  margin: 0;
   font-size: 34px;
 }
 .offline-settings .offline-settings-note {

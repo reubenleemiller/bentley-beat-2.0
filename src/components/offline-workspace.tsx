@@ -43,7 +43,7 @@ export function OfflineWorkspace() {
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [session, setSession] = useState<LocalSession | null>(null);
-  const [screen, setScreen] = useState<"workspace" | "admin">("workspace");
+  const [screen, setScreen] = useState<"workspace" | "admin" | "profile">("workspace");
 
   useEffect(() => {
     void listOfflineProfiles().then((items) => {
@@ -90,11 +90,22 @@ export function OfflineWorkspace() {
     lock,
     returnWorkspace: () => setScreen("workspace"),
   }} />;
+  if (screen === "profile") return <OfflineProfileSnapshot
+    identity={session.identity}
+    site={session.siteSettings}
+    back={() => setScreen("workspace")}
+  />;
   return <StaffroomApp offline={{
     siteSettings: session.siteSettings,
     lock,
     openAdmin: () => setScreen("admin"),
+    openProfile: () => setScreen("profile"),
   }} />;
+}
+
+function OfflineProfileSnapshot({ identity, site, back }: { identity: CachedIdentity; site: SiteSettings; back: () => void }) {
+  const avatar = identity.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+  return <main className="profile-page"><header className="profile-topbar"><SiteBrand settings={site} /><button className="secondary-btn" onClick={back}><Icon name="arrow" size={13} /> Back to workspace</button></header><section className="profile-card"><div className="profile-heading"><div className="profile-avatar-large">{identity.avatarUrl ? <img src={identity.avatarUrl} alt="Your profile" /> : avatar}</div><div><p className="eyebrow">Your account</p><h1>Profile</h1><p>Saved profile information for this local workspace.</p></div></div><div className="form-grid"><div className="form-group"><label className="form-label">Name</label><input className="form-input" value={identity.name} disabled /></div><div className="form-group"><label className="form-label">Role</label><input className="form-input" value={identity.staffRole || (identity.role === "admin" ? "Administrator" : "Teacher")} disabled /></div></div><div className="form-group"><label className="form-label">School email</label><input className="form-input" value={identity.email} disabled /></div><p className="offline-settings-note">Profile changes require an online signed-in session.</p></section></main>;
 }
 
 function LegacyOfflineWorkspace() {

@@ -82,6 +82,7 @@ type StaffroomAppProps = {
     siteSettings: SiteSettings;
     lock: () => void;
     openAdmin: () => void;
+    openProfile: () => void;
   };
 };
 
@@ -673,6 +674,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
           onNewBoard={() => setShowBoardComposer(true)}
           offline={Boolean(offline)}
           openOfflineAdmin={offline?.openAdmin}
+          openOfflineProfile={offline?.openProfile}
         />
         <main className="main-area">
           <header className="topbar">
@@ -752,6 +754,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
                 logout={logout}
                 close={() => setShowProfile(false)}
                 offline={Boolean(offline)}
+                openOfflineProfile={offline?.openProfile}
               />
             )}
           </header>
@@ -951,6 +954,7 @@ function Sidebar({
   onNewBoard,
   offline,
   openOfflineAdmin,
+  openOfflineProfile,
 }: {
   site: SiteSettings;
   user: User;
@@ -961,6 +965,7 @@ function Sidebar({
   onNewBoard: () => void;
   offline: boolean;
   openOfflineAdmin?: () => void;
+  openOfflineProfile?: () => void;
 }) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showMobileNav, setShowMobileNav] = useState(false);
@@ -1110,7 +1115,7 @@ function Sidebar({
           </div>
           <button
             onClick={() => {
-              if (offline) navigateToView("settings");
+              if (offline) openOfflineProfile?.();
               else window.location.href = "/profile";
             }}
           >
@@ -1166,12 +1171,14 @@ function ProfileMenu({
   logout,
   close,
   offline,
+  openOfflineProfile,
 }: {
   user: User;
   setView: (view: View) => void;
   logout: () => void;
   close: () => void;
   offline: boolean;
+  openOfflineProfile?: () => void;
 }) {
   return (
     <div className="profile-menu">
@@ -1191,7 +1198,7 @@ function ProfileMenu({
       <button
         onClick={() => {
           if (offline) {
-            setView("settings");
+            openOfflineProfile?.();
             close();
           } else {
             window.location.href = "/profile";
