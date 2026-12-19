@@ -268,6 +268,9 @@ export function OfflineProfileSettings({ profile }: Props) {
           <button className="secondary-btn" disabled={busy || pendingCount === 0} onClick={() => void syncNow()}>
             Sync saved changes
           </button>
+          <button className="secondary-btn danger-action" disabled={busy} onClick={() => setShowRemoveConfirm(true)}>
+            Remove local copy
+          </button>
           {!copyEnabled && <button className="secondary-btn danger-action" disabled={busy} onClick={() => setShowRemoveConfirm(true)}>Save offline settings</button>}
         </>
       ) : null}
