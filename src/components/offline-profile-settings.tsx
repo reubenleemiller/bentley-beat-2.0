@@ -7,7 +7,7 @@ import {
   enableLocalCopy,
   listOfflineProfiles,
 } from "@/lib/offline-storage";
-import { syncOfflineChanges } from "@/lib/offline-runtime";
+import { syncOfflineChanges, warmOfflineWorkspace } from "@/lib/offline-runtime";
 
 type Props = { profile: { id: string; email: string; name: string } };
 
@@ -125,6 +125,20 @@ export function OfflineProfileSettings({ profile }: Props) {
     }
   }
 
+  async function downloadWorkspace() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await warmOfflineWorkspace(profile.id);
+      setMessage("Your workspace, branding, boards, posts, replies, and available reference data were saved to this device.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to download the local workspace.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="offline-settings panel">
       <p className="eyebrow">On this device</p>
@@ -226,6 +240,9 @@ export function OfflineProfileSettings({ profile }: Props) {
             </button>
           </form>
           <p className="offline-pending-count">{pendingCount} pending offline change(s)</p>
+          <button className="secondary-btn" disabled={busy} onClick={() => void downloadWorkspace()}>
+            Download / refresh local workspace
+          </button>
           <button className="secondary-btn" disabled={busy || pendingCount === 0} onClick={() => void syncNow()}>
             Sync saved changes
           </button>

@@ -3,10 +3,13 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { RichEditor } from "@/components/rich-editor";
 import { Icon } from "@/components/icons";
-import { SiteBrand, useSiteSettings } from "@/components/site-settings";
-import { activateOfflineUser } from "@/lib/offline-runtime";
+import { StaffroomApp } from "@/components/staffroom-app";
+import { AdminConsole } from "@/components/staffroom-admin";
+import { defaultSiteSettings, SiteBrand, type SiteSettings, useSiteSettings } from "@/components/site-settings";
+import { activateOfflineUser, deactivateOfflineUser } from "@/lib/offline-runtime";
 import {
   enqueueOfflineOperation,
+  lockLocalCopy,
   listOfflineOperations,
   listOfflineProfiles,
   readCachedWorkspace,
@@ -32,7 +35,69 @@ function SyncBadge({ operation }: { operation?: OfflineOperation }) {
   return <span className={`status-pill offline-change-badge ${operation.status === "failed" ? "failed" : ""}`}>{operation.status === "failed" ? operation.lastError || "Needs attention" : "Waiting to sync"}</span>;
 }
 
+type LocalSession = { profile: OfflineProfile; identity: CachedIdentity; siteSettings: SiteSettings };
+
 export function OfflineWorkspace() {
+  const [profiles, setProfiles] = useState<OfflineProfile[]>([]);
+  const [selectedProfile, setSelectedProfile] = useState<OfflineProfile | null>(null);
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState("");
+  const [session, setSession] = useState<LocalSession | null>(null);
+  const [screen, setScreen] = useState<"workspace" | "admin">("workspace");
+
+  useEffect(() => {
+    void listOfflineProfiles().then((items) => {
+      setProfiles(items);
+      setSelectedProfile(items[0] || null);
+    }).catch((caught) => setError(caught instanceof Error ? caught.message : "Unable to read local copies."));
+  }, []);
+
+  async function unlock(event: FormEvent) {
+    event.preventDefault();
+    if (!selectedProfile) return;
+    setError("");
+    try {
+      await unlockLocalCopy(selectedProfile.userId, pin);
+      const snapshot = await readCachedWorkspace(selectedProfile.userId);
+      const cached = <T,>(url: string) => snapshot.find((item) => item.url === url)?.value as T | undefined;
+      const identity = cached<{ user?: CachedIdentity }>("/api/offline-profile")?.user;
+      if (!identity) throw new Error("This local copy has no saved workspace identity. Sign in and refresh the local workspace first.");
+      const savedSettings = cached<{ settings?: Partial<SiteSettings> }>("/api/site-settings")?.settings;
+      const siteSettings: SiteSettings = {
+        ...defaultSiteSettings,
+        ...(savedSettings || {}),
+        colors: { ...defaultSiteSettings.colors, ...(savedSettings?.colors || {}) },
+      };
+      await activateOfflineUser(identity);
+      setPin("");
+      setScreen("workspace");
+      setSession({ profile: selectedProfile, identity, siteSettings });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to unlock this local copy.");
+    }
+  }
+
+  if (!session)
+    return <OfflineUnlock profiles={profiles} selectedProfile={selectedProfile} setSelectedProfile={setSelectedProfile} pin={pin} setPin={setPin} error={error} unlock={unlock} />;
+
+  const lock = () => {
+    lockLocalCopy(session.profile.userId);
+    deactivateOfflineUser();
+    setSession(null);
+  };
+  if (screen === "admin") return <AdminConsole offline={{
+    siteSettings: session.siteSettings,
+    lock,
+    returnWorkspace: () => setScreen("workspace"),
+  }} />;
+  return <StaffroomApp offline={{
+    siteSettings: session.siteSettings,
+    lock,
+    openAdmin: () => setScreen("admin"),
+  }} />;
+}
+
+function LegacyOfflineWorkspace() {
   const site = useSiteSettings();
   const [profiles, setProfiles] = useState<OfflineProfile[]>([]);
   const [selectedProfile, setSelectedProfile] = useState<OfflineProfile | null>(null);

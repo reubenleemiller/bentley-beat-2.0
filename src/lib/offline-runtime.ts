@@ -20,10 +20,13 @@ type CachedUser = {
   firstName?: string;
   lastName?: string;
   avatarUrl?: string;
+  role?: "teacher" | "admin";
+  staffRole?: string;
 };
 
 let originalFetch: typeof window.fetch | undefined;
 let currentUser: CachedUser | null = null;
+let localSessionActive = false;
 let pendingCache: Array<{ userId?: string; url: string; value: unknown }> = [];
 let syncing = false;
 
@@ -34,6 +37,15 @@ function responseFromJson(value: unknown, status = 200): Response {
     status,
     headers: { "content-type": "application/json" },
   });
+}
+
+async function responseAsDataUrl(response: Response): Promise<string | null> {
+  const contentType = response.headers.get("content-type") || "";
+  if (!response.ok || !contentType.startsWith("image/")) return null;
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  let binary = "";
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+  return `data:${contentType};base64,${btoa(binary)}`;
 }
 
 function supportedOperation(path: string, method: string, body: any) {
@@ -193,7 +205,13 @@ async function authenticated(user: CachedUser | null) {
 }
 
 export async function activateOfflineUser(user: CachedUser): Promise<void> {
+  localSessionActive = true;
   await authenticated(user);
+}
+
+export function deactivateOfflineUser(): void {
+  currentUser = null;
+  localSessionActive = false;
 }
 
 export async function cachePendingResponses(userId: string): Promise<void> {
@@ -214,10 +232,32 @@ export async function warmOfflineWorkspace(userId: string): Promise<void> {
       "/api/announcements",
       "/api/bookmarks",
       "/api/notifications",
+      "/api/staff-directory",
     ].map(async (url) => {
       const response = await originalFetch!(url, { credentials: "include", cache: "no-store" });
       if (response.ok) await saveCachedResponse(userId, url, await response.json());
     }));
+    const settingsResponse = await originalFetch("/api/site-settings", { credentials: "include", cache: "no-store" });
+    if (settingsResponse.ok) {
+      const settings = await settingsResponse.json();
+      if (settings?.settings?.logoUrl) {
+        const localLogo = await responseAsDataUrl(await originalFetch("/api/site-logo", { credentials: "include", cache: "no-store" }));
+        if (localLogo) settings.settings.logoUrl = localLogo;
+      }
+      await saveCachedResponse(userId, "/api/site-settings", settings);
+    }
+    if (currentUser.role === "admin") {
+      await Promise.all([
+        "/api/admin/users",
+        "/api/admin/audit-logs",
+        "/api/admin/announcements",
+        "/api/admin/audit-digest",
+        "/api/admin/site-settings",
+      ].map(async (url) => {
+        const response = await originalFetch!(url, { credentials: "include", cache: "no-store" });
+        if (response.ok) await saveCachedResponse(userId, url, await response.json());
+      }));
+    }
     const boardIds: string[] = ((boards as { boards?: Array<{ id?: string }> }).boards || [])
       .map((board) => board.id)
       .filter((id): id is string => typeof id === "string");
@@ -284,6 +324,11 @@ export function installOfflineFetch(): void {
         throw error;
       }
     }
+
+    // This is only the decrypted local identity used to render the offline
+    // workspace. It never reaches the server or authenticates an API call.
+    if (method === "GET" && url.pathname === "/api/auth/me" && currentUser && localSessionActive)
+      return responseFromJson({ user: currentUser });
 
     const supported = supportedOperation(url.pathname, method, body);
     if (supported && navigator.onLine === false)

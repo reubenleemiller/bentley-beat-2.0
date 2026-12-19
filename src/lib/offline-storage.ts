@@ -179,6 +179,10 @@ export function isLocalCopyUnlocked(userId: string): boolean {
   return keys.has(userId);
 }
 
+export function lockLocalCopy(userId: string): void {
+  keys.delete(userId);
+}
+
 export async function changeLocalPin(userId: string, oldPin: string, newPin: string): Promise<void> {
   if (!/^\d{8}$/.test(newPin)) throw new Error("Use an 8-digit PIN.");
   const saved = await profile(userId);
