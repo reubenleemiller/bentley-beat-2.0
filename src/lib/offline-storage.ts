@@ -315,10 +315,11 @@ export async function removeOfflineOperation(userId: string, operationId: string
 }
 
 export async function clearLocalCopy(userId: string): Promise<void> {
+  const saved = await profile(userId);
   const savedRecords = await records(userId);
   const db = await openDb();
   const tx = db.transaction(["profiles", "records"], "readwrite");
-  tx.objectStore("profiles").delete(userId);
+  if (saved) tx.objectStore("profiles").put({ ...saved, enabled: false, pendingCount: 0 });
   savedRecords.forEach((record) => tx.objectStore("records").delete(record.id));
   await completed(tx);
   db.close();

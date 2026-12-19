@@ -13,6 +13,7 @@ type Props = { profile: { id: string; email: string; name: string } };
 
 export function OfflineProfileSettings({ profile }: Props) {
   const [enabled, setEnabled] = useState(false);
+  const [copyEnabled, setCopyEnabled] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [downloaded, setDownloaded] = useState(false);
@@ -32,6 +33,7 @@ export function OfflineProfileSettings({ profile }: Props) {
       void listOfflineProfiles().then((profiles) => {
         const local = profiles.find((item) => item.userId === profile.id);
         setEnabled(Boolean(local));
+        setCopyEnabled(Boolean(local));
         if (local) setSettingUp(false);
         setPendingCount(local?.pendingCount || 0);
         setDownloaded(Boolean(local?.downloadedAt && local.snapshotVersion === 2));
@@ -65,6 +67,7 @@ export function OfflineProfileSettings({ profile }: Props) {
         pin,
       });
       setEnabled(true);
+      setCopyEnabled(true);
       setSettingUp(false);
       setPin("");
       setConfirmPin("");
@@ -86,6 +89,7 @@ export function OfflineProfileSettings({ profile }: Props) {
     try {
       await clearLocalCopy(profile.id);
       setEnabled(false);
+      setCopyEnabled(false);
       setPendingCount(0);
       setDownloaded(false);
       setShowRemoveConfirm(false);
@@ -162,16 +166,18 @@ export function OfflineProfileSettings({ profile }: Props) {
       <p>Keep an encrypted local copy of workspace data and changes. You’ll need an 8-digit PIN to unlock it while offline.</p>
       <label className="offline-toggle">
         <input
-          checked={enabled || settingUp}
+          checked={copyEnabled || settingUp}
           disabled={busy}
           onChange={(event) => {
             if (event.target.checked) {
+              setCopyEnabled(true);
               setSettingUp(true);
               setError("");
               return;
             }
             if (enabled) {
-              setShowRemoveConfirm(true);
+              setCopyEnabled(false);
+              setSettingUp(false);
               return;
             }
             setSettingUp(false);
@@ -262,9 +268,7 @@ export function OfflineProfileSettings({ profile }: Props) {
           <button className="secondary-btn" disabled={busy || pendingCount === 0} onClick={() => void syncNow()}>
             Sync saved changes
           </button>
-          <button className="secondary-btn danger-action" disabled={busy} onClick={() => setShowRemoveConfirm(true)}>
-            Remove local copy
-          </button>
+          {!copyEnabled && <button className="secondary-btn danger-action" disabled={busy} onClick={() => setShowRemoveConfirm(true)}>Save offline settings</button>}
         </>
       ) : null}
       <p className="offline-settings-note">Pending changes sync only after you sign back in to the same account. Your account password is never stored on this device.</p>
@@ -291,7 +295,7 @@ export function OfflineProfileSettings({ profile }: Props) {
       <div className="modal-backdrop" role="presentation">
         <section className="modal" role="dialog" aria-modal="true" aria-labelledby="offline-remove-title">
           <div className="modal-header"><div><h2 id="offline-remove-title">Remove local copy?</h2><p>{pendingCount} pending change(s) saved on this device will also be removed.</p></div><button className="modal-close" disabled={busy} onClick={() => setShowRemoveConfirm(false)} aria-label="Dismiss">×</button></div>
-          <div className="modal-body"><p>This removes the encrypted workspace and PIN from this device. It does not change your online account.</p></div>
+          <div className="modal-body"><p>This removes the encrypted workspace from this device. Your saved PIN remains on this device, and your online account is unchanged.</p></div>
           <div className="modal-footer"><button className="secondary-btn" disabled={busy} onClick={() => setShowRemoveConfirm(false)}>Cancel</button><button className="secondary-btn danger-action" disabled={busy} onClick={() => void disable()}>Remove local copy</button></div>
         </section>
       </div>
