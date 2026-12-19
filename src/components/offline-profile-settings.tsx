@@ -8,7 +8,6 @@ import {
   listOfflineProfiles,
 } from "@/lib/offline-storage";
 import { syncOfflineChanges, warmOfflineWorkspace } from "@/lib/offline-runtime";
-import { Spinner } from "@/components/icons";
 
 type Props = { profile: { id: string; email: string; name: string } };
 
@@ -268,12 +267,15 @@ export function OfflineProfileSettings({ profile }: Props) {
     {downloadProgress !== null && (
       <div className="modal-backdrop offline-download-modal" role="presentation">
         <section className="modal" role="dialog" aria-modal="true" aria-labelledby="offline-download-title">
-          <div className="modal-header"><div><h2 id="offline-download-title">Saving your local workspace</h2><p>Encrypting workspace data and uploaded images on this device.</p></div><Spinner /></div>
+          <div className="modal-header"><div><h2 id="offline-download-title">Saving your local workspace</h2><p>Encrypting workspace data and uploaded images on this device.</p></div></div>
           <div className="modal-body">
-            <div className="offline-download-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={downloadProgress}>
-              <span className="offline-download-progress-fill" style={{ width: `${downloadProgress}%` }} />
+            <div className="offline-download-circle" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={downloadProgress}>
+              <svg viewBox="0 0 120 120" aria-hidden="true">
+                <circle className="offline-download-circle-track" cx="60" cy="60" r="52" />
+                <circle className="offline-download-circle-value" cx="60" cy="60" r="52" style={{ strokeDashoffset: 327 - (327 * downloadProgress) / 100 }} />
+              </svg>
+              <span><strong>{downloadProgress}</strong>%</span>
             </div>
-            <p className="offline-download-percent"><span>{downloadProgress}</span>%</p>
           </div>
         </section>
       </div>

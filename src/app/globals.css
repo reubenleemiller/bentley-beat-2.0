@@ -4223,25 +4223,41 @@ select.form-input {
 .offline-download-modal .modal {
   width: min(440px, calc(100vw - 32px));
 }
-.offline-download-progress {
-  height: 10px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #e5eeeb;
+.offline-download-circle {
+  position: relative;
+  width: 144px;
+  height: 144px;
+  margin: 4px auto 10px;
 }
-.offline-download-progress-fill {
-  display: block;
+.offline-download-circle svg {
+  width: 100%;
   height: 100%;
-  border-radius: inherit;
-  background: var(--teal);
-  transition: width 180ms linear;
+  transform: rotate(-90deg);
 }
-.offline-download-percent {
-  margin: 14px 0 6px;
+.offline-download-circle circle {
+  fill: none;
+  stroke-width: 9;
+}
+.offline-download-circle-track {
+  stroke: #e5eeeb;
+}
+.offline-download-circle-value {
+  stroke: var(--teal);
+  stroke-linecap: round;
+  stroke-dasharray: 327;
+  transition: stroke-dashoffset 10ms linear;
+}
+.offline-download-circle > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
   color: var(--navy);
-  font-size: 26px;
-  font-weight: 700;
-  text-align: center;
+  font-size: 22px;
+}
+.offline-download-circle > span strong {
+  margin-right: 1px;
+  font-size: 34px;
 }
 .offline-settings .offline-settings-note {
   font-size: 11px;
