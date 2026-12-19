@@ -2024,8 +2024,7 @@ button {
   }
 }
 
-.startup-loader,
-.full-page-loader {
+.startup-loader {
   position: fixed;
   inset: 0;
   z-index: 9999;
