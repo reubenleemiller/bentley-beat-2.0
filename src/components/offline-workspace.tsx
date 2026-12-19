@@ -21,7 +21,7 @@ import {
 type CachedBoard = { id: string; name: string; description?: string; category?: string; schoolYearId?: string; initials?: string; colour?: string; owner?: string; subscribers?: number; unread?: number; archived?: boolean; locked?: boolean };
 type CachedPost = { id: string; boardId: string; title: string; contentHtml?: string; searchText?: string; authorName?: string; authorId?: string; createdAt?: string; publishedAt?: string; replyCount?: number };
 type CachedReply = { id: string; postId: string; authorName?: string; body: string; createdAt?: string };
-type CachedIdentity = { id: string; email: string; name: string; avatarUrl?: string; role?: "teacher" | "admin"; staffRole?: string };
+type CachedIdentity = { id: string; email: string; name: string; firstName?: string; lastName?: string; avatarUrl?: string; role?: "teacher" | "admin"; staffRole?: string };
 type OfflineAdminData = { users: Array<{ id: string; name: string; email: string; role?: string; status?: string }>; years: Array<{ id: string; name: string; archived?: boolean }>; logs: Array<{ id: string; action?: string; createdAt?: string; administratorName?: string }>; announcements: Array<{ id: string; title?: string; createdAt?: string }> };
 type WorkspaceView = "boards" | "board" | "admin";
 type AdminTab = "overview" | "users" | "boards" | "years" | "audit";
@@ -105,7 +105,16 @@ export function OfflineWorkspace() {
 
 function OfflineProfileSnapshot({ identity, site, back }: { identity: CachedIdentity; site: SiteSettings; back: () => void }) {
   const avatar = identity.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
-  return <main className="profile-page"><header className="profile-topbar"><SiteBrand settings={site} /><button className="secondary-btn" onClick={back}><Icon name="arrow" size={13} /> Back to workspace</button></header><section className="profile-card"><div className="profile-heading"><div className="profile-avatar-large">{identity.avatarUrl ? <img src={identity.avatarUrl} alt="Your profile" /> : avatar}</div><div><p className="eyebrow">Your account</p><h1>Profile</h1><p>Saved profile information for this local workspace.</p></div></div><div className="form-grid"><div className="form-group"><label className="form-label">Name</label><input className="form-input" value={identity.name} disabled /></div><div className="form-group"><label className="form-label">Role</label><input className="form-input" value={identity.staffRole || (identity.role === "admin" ? "Administrator" : "Teacher")} disabled /></div></div><div className="form-group"><label className="form-label">School email</label><input className="form-input" value={identity.email} disabled /></div><p className="offline-settings-note">Profile changes require an online signed-in session.</p></section></main>;
+  const [firstName, setFirstName] = useState(identity.firstName || identity.name.split(/\s+/)[0] || "");
+  const [lastName, setLastName] = useState(identity.lastName || identity.name.split(/\s+/).slice(1).join(" "));
+  const [message, setMessage] = useState("");
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const response = await fetch("/api/profile", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ firstName, lastName }) });
+    const data = await response.json().catch(() => ({}));
+    setMessage(response.ok ? (data.queued ? "Profile change saved locally and waiting to sync." : "Profile updated.") : data.error || "Unable to save profile changes.");
+  }
+  return <main className="profile-page"><header className="profile-topbar"><SiteBrand settings={site} /><button className="secondary-btn" onClick={back}><Icon name="arrow" size={13} /> Back to workspace</button></header><section className="profile-card"><div className="profile-heading"><div className="profile-avatar-large">{identity.avatarUrl ? <img src={identity.avatarUrl} alt="Your profile" /> : avatar}</div><div><p className="eyebrow">Your account</p><h1>Profile</h1><p>Edit your saved details; offline changes wait for the same signed-in account.</p></div></div><form onSubmit={(event) => void save(event)}><div className="form-grid"><div className="form-group"><label className="form-label">First name</label><input className="form-input" value={firstName} onChange={(event) => setFirstName(event.target.value)} required /></div><div className="form-group"><label className="form-label">Last name</label><input className="form-input" value={lastName} onChange={(event) => setLastName(event.target.value)} required /></div></div><div className="form-group"><label className="form-label">School email</label><input className="form-input" value={identity.email} disabled /></div><div className="form-group"><label className="form-label">Role</label><input className="form-input" value={identity.staffRole || (identity.role === "admin" ? "Administrator" : "Teacher")} disabled /></div>{message && <p className={message.includes("Unable") ? "auth-error" : "auth-notice"}>{message}</p>}<button className="primary-btn" disabled={!firstName.trim() || !lastName.trim()}>Save profile changes</button></form></section></main>;
 }
 
 function LegacyOfflineWorkspace() {

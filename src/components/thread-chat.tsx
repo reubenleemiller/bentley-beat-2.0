@@ -203,7 +203,7 @@ export function ThreadChat({
       }
       setMessages((current) =>
         current.map((message) =>
-          message.id === messageId ? data.message : message,
+          message.id === messageId ? { ...message, ...data.message } : message,
         ),
       );
       setEditingId("");

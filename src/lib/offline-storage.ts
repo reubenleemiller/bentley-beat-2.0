@@ -301,6 +301,7 @@ export async function updateOfflineOperation(operation: OfflineOperation): Promi
     ...await encrypt(operation, key),
     updatedAt: Date.now(),
   });
+  window.dispatchEvent(new CustomEvent("offline-queue-change"));
 }
 
 export async function removeOfflineOperation(userId: string, operationId: string): Promise<void> {

@@ -329,6 +329,77 @@ export async function warmOfflineWorkspace(userId: string): Promise<void> {
   }
 }
 
+type PendingTarget = { operation: OfflineOperation; kind: "board" | "post" | "reply" | "profile"; boardId?: string; postId?: string };
+
+async function pendingTargetForPath(path: string): Promise<PendingTarget | null> {
+  if (!currentUser || !isLocalCopyUnlocked(currentUser.id)) return null;
+  const operations = await listOfflineOperations(currentUser.id);
+  if (path === "/api/profile") {
+    const operation = operations.find((item) => item.url === path && item.method === "PATCH");
+    return operation ? { operation, kind: "profile" } : null;
+  }
+  const board = path.match(/^\/api\/boards\/([^/]+)$/);
+  if (board) {
+    const operation = operations.find((item) => item.id === board[1] && item.url === "/api/boards");
+    return operation ? { operation, kind: "board" } : null;
+  }
+  const post = path.match(/^\/api\/boards\/([^/]+)\/posts\/([^/]+)$/);
+  if (post) {
+    const operation = operations.find((item) => item.id === post[2] && item.url === `/api/boards/${post[1]}/posts`);
+    return operation ? { operation, kind: "post", boardId: post[1] } : null;
+  }
+  const reply = path.match(/^\/api\/posts\/([^/]+)\/chat\/([^/]+)$/);
+  if (reply) {
+    const operation = operations.find((item) => item.id === reply[2] && item.url === `/api/posts/${reply[1]}/chat`);
+    return operation ? { operation, kind: "reply", postId: reply[1] } : null;
+  }
+  return null;
+}
+
+async function updatePendingTarget(target: PendingTarget, body: Record<string, unknown>): Promise<Response> {
+  const operation = { ...target.operation, body: { ...target.operation.body, ...body } };
+  await updateOfflineOperation(operation);
+  if (target.kind === "profile") {
+    const nextUser = { ...currentUser!, ...body, name: `${body.firstName || currentUser!.firstName || ""} ${body.lastName || currentUser!.lastName || ""}`.trim() || currentUser!.name };
+    currentUser = nextUser;
+    await saveCachedResponse(operation.userId, "/api/offline-profile", { user: nextUser });
+    await updateOfflineIdentity({ userId: operation.userId, email: nextUser.email, name: nextUser.name });
+    return responseFromJson({ queued: true, user: nextUser }, 202);
+  }
+  if (target.kind === "board") {
+    const cached = await readCachedResponse<{ boards?: Array<Record<string, unknown>> }>(operation.userId, "/api/boards");
+    if (cached?.boards) await saveCachedResponse(operation.userId, "/api/boards", { ...cached, boards: cached.boards.map((board) => board.id === operation.id ? { ...board, ...operation.body } : board) });
+    return responseFromJson({ queued: true, board: { ...operation.body, id: operation.id } }, 202);
+  }
+  if (target.kind === "post") {
+    const url = `/api/boards/${target.boardId}/posts`;
+    const cached = await readCachedResponse<{ posts?: Array<Record<string, unknown>> }>(operation.userId, url);
+    if (cached?.posts) await saveCachedResponse(operation.userId, url, { ...cached, posts: cached.posts.map((post) => post.id === operation.id ? { ...post, ...operation.body } : post) });
+    return responseFromJson({ queued: true, post: { ...operation.body, id: operation.id, boardId: target.boardId } }, 202);
+  }
+  const url = `/api/posts/${target.postId}/chat`;
+  const cached = await readCachedResponse<{ messages?: Array<Record<string, unknown>> }>(operation.userId, url);
+  if (cached?.messages) await saveCachedResponse(operation.userId, url, { ...cached, messages: cached.messages.map((message) => message.id === operation.id ? { ...message, ...operation.body } : message) });
+  return responseFromJson({ queued: true, message: { ...operation.body, id: operation.id, postId: target.postId } }, 202);
+}
+
+async function removePendingTarget(target: PendingTarget): Promise<Response> {
+  await removeOfflineOperation(target.operation.userId, target.operation.id);
+  if (target.kind === "board") {
+    const cached = await readCachedResponse<{ boards?: Array<Record<string, unknown>> }>(target.operation.userId, "/api/boards");
+    if (cached?.boards) await saveCachedResponse(target.operation.userId, "/api/boards", { ...cached, boards: cached.boards.filter((board) => board.id !== target.operation.id) });
+  } else if (target.kind === "post") {
+    const url = `/api/boards/${target.boardId}/posts`;
+    const cached = await readCachedResponse<{ posts?: Array<Record<string, unknown>> }>(target.operation.userId, url);
+    if (cached?.posts) await saveCachedResponse(target.operation.userId, url, { ...cached, posts: cached.posts.filter((post) => post.id !== target.operation.id) });
+  } else if (target.kind === "reply") {
+    const url = `/api/posts/${target.postId}/chat`;
+    const cached = await readCachedResponse<{ messages?: Array<Record<string, unknown>> }>(target.operation.userId, url);
+    if (cached?.messages) await saveCachedResponse(target.operation.userId, url, { ...cached, messages: cached.messages.filter((message) => message.id !== target.operation.id) });
+  }
+  return responseFromJson({ ok: true, queued: true });
+}
+
 async function signedInUserId(): Promise<string | null> {
   if (!originalFetch) return null;
   const response = await originalFetch("/api/auth/me", {
@@ -379,8 +450,13 @@ export function installOfflineFetch(): void {
       return responseFromJson({ user: currentUser });
 
     const supported = supportedOperation(url.pathname, method, body);
-    if (supported && navigator.onLine === false)
+    if (supported && navigator.onLine === false) {
+      if (method === "PATCH") {
+        const target = await pendingTargetForPath(url.pathname);
+        if (target) return updatePendingTarget(target, body);
+      }
       return saveOfflineRequest(path, method as "POST" | "PATCH", body, supported.id);
+    }
 
     try {
       const response = await networkFetch(input, init);
@@ -390,6 +466,12 @@ export function installOfflineFetch(): void {
       }
       return response;
     } catch (error) {
+      if (method === "PATCH" || method === "DELETE") {
+        const target = await pendingTargetForPath(url.pathname);
+        if (target) return method === "PATCH"
+          ? updatePendingTarget(target, body)
+          : removePendingTarget(target);
+      }
       if (supported) return saveOfflineRequest(path, method as "POST" | "PATCH", body, supported.id);
       throw error;
     }

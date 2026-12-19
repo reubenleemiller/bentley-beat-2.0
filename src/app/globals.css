@@ -4283,6 +4283,13 @@ select.form-input {
 .offline-change-badge.failed:before {
   background: #d56d52;
 }
+.connection-status.offline {
+  color: #9a4938;
+  background: #fff0eb;
+}
+.connection-status.offline:before {
+  background: #d56d52;
+}
 .offline-thread {
   margin-top: 15px;
   padding-top: 14px;

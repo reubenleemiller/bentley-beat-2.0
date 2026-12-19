@@ -130,6 +130,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
   const [bookmarked, setBookmarked] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [pendingOfflineIds, setPendingOfflineIds] = useState<string[]>([]);
+  const [isOnline, setIsOnline] = useState(true);
   const knownNotificationIds = useRef(new Set<string>());
   const dismissedNotificationIds = useRef(new Set<string>());
   const notificationPreviewTimer = useRef<number>();
@@ -269,6 +270,17 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
     void loadWorkspace()
       .catch(() => setToast("Unable to load your workspace data"))
       .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    const update = () => setIsOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
   }, []);
 
   useEffect(() => {
@@ -692,6 +704,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
                       : "Preferences"}
             </div>
             <div className="top-actions">
+              <span className={`status-pill connection-status ${isOnline ? "online" : "offline"}`}>{isOnline ? "Online" : "Offline"}</span>
               {offline && pendingOfflineIds.length > 0 && (
                 <span className="status-pill offline-change-badge">{pendingOfflineIds.length} waiting to sync</span>
               )}
@@ -2086,6 +2099,8 @@ function PostCard({
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(post.title);
   const [body, setBody] = useState(post.contentHtml || `<p>${post.body}</p>`);
+  const [displayTitle, setDisplayTitle] = useState(post.title);
+  const [displayBody, setDisplayBody] = useState(post.contentHtml || `<p>${post.body}</p>`);
   async function handleBookmark() {
     const response = await fetch(`/api/posts/${post.id}/bookmark`, {
       method: bookmarked ? "DELETE" : "POST",
@@ -2111,7 +2126,11 @@ function PostCard({
           body: JSON.stringify({ title, contentHtml: body }),
         },
       );
-      if (response.ok) window.location.reload();
+      if (response.ok) {
+        setDisplayTitle(title);
+        setDisplayBody(body);
+        setEditing(false);
+      }
     } finally {
       setBusy(false);
     }
@@ -2145,9 +2164,9 @@ function PostCard({
           </span>
           {pendingSync && <PendingSyncBadge />}
         </div>
-        <h2 className="post-title">{post.title}</h2>
-        {post.contentHtml ? (
-          <RichHtml className="post-body" html={post.contentHtml} />
+        <h2 className="post-title">{displayTitle}</h2>
+        {displayBody ? (
+          <RichHtml className="post-body" html={displayBody} />
         ) : (
           <p className="post-body">{post.body}</p>
         )}
