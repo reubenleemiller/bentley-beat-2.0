@@ -1,0 +1,212 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import {
+  changeLocalPin,
+  clearLocalCopy,
+  enableLocalCopy,
+  listOfflineProfiles,
+} from "@/lib/offline-storage";
+
+type Props = { profile: { id: string; email: string; name: string } };
+
+export function OfflineProfileSettings({ profile }: Props) {
+  const [enabled, setEnabled] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [pin, setPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
+  const [currentPin, setCurrentPin] = useState("");
+  const [nextPin, setNextPin] = useState("");
+  const [confirmNextPin, setConfirmNextPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const refresh = () => {
+      void listOfflineProfiles().then((profiles) => {
+        const local = profiles.find((item) => item.userId === profile.id);
+        setEnabled(Boolean(local));
+        setPendingCount(local?.pendingCount || 0);
+      }).catch((caught) => {
+        setError(caught instanceof Error ? caught.message : "Unable to read local-copy settings.");
+      });
+    };
+    refresh();
+    window.addEventListener("offline-queue-change", refresh);
+    return () => window.removeEventListener("offline-queue-change", refresh);
+  }, [profile.id]);
+
+  async function enable(event: FormEvent) {
+    event.preventDefault();
+    if (pin !== confirmPin) {
+      setError("The PIN entries do not match.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await enableLocalCopy({
+        userId: profile.id,
+        email: profile.email,
+        name: profile.name,
+        pin,
+      });
+      setEnabled(true);
+      setPin("");
+      setConfirmPin("");
+      setMessage("Encrypted local copy enabled on this device.");
+      window.dispatchEvent(new CustomEvent("offline-copy-unlocked", {
+        detail: { userId: profile.id },
+      }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to enable the local copy.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disable() {
+    if (!window.confirm(`Remove this device's cached content and ${pendingCount} pending change(s)?`))
+      return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await clearLocalCopy(profile.id);
+      setEnabled(false);
+      setPendingCount(0);
+      setMessage("The local copy and pending changes were removed.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to remove the local copy.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updatePin(event: FormEvent) {
+    event.preventDefault();
+    if (nextPin !== confirmNextPin) {
+      setError("The new PIN entries do not match.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await changeLocalPin(profile.id, currentPin, nextPin);
+      setCurrentPin("");
+      setNextPin("");
+      setConfirmNextPin("");
+      setMessage("Local-copy PIN updated.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to update the PIN.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="offline-settings panel">
+      <p className="eyebrow">On this device</p>
+      <h2>Offline copy</h2>
+      <p>Keep an encrypted local copy of workspace data and changes. You’ll need an 8-digit PIN to unlock it while offline.</p>
+      <label className="offline-toggle">
+        <input
+          checked={enabled}
+          disabled={busy}
+          onChange={(event) => {
+            if (!event.target.checked) void disable();
+          }}
+          type="checkbox"
+        />
+        <span>Keep a local copy on this device</span>
+      </label>
+      {!enabled ? (
+        <form className="offline-pin-form" onSubmit={(event) => void enable(event)}>
+          <label className="form-label" htmlFor="offline-new-pin">Set 8-digit PIN</label>
+          <input
+            className="form-input"
+            id="offline-new-pin"
+            inputMode="numeric"
+            maxLength={8}
+            onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 8))}
+            pattern="\d{8}"
+            type="password"
+            value={pin}
+            required
+          />
+          <label className="form-label" htmlFor="offline-confirm-pin">Confirm PIN</label>
+          <input
+            className="form-input"
+            id="offline-confirm-pin"
+            inputMode="numeric"
+            maxLength={8}
+            onChange={(event) => setConfirmPin(event.target.value.replace(/\D/g, "").slice(0, 8))}
+            pattern="\d{8}"
+            type="password"
+            value={confirmPin}
+            required
+          />
+          <button className="secondary-btn" disabled={busy || pin.length !== 8 || confirmPin.length !== 8}>
+            Enable local copy
+          </button>
+        </form>
+      ) : (
+        <>
+          <form className="offline-pin-form" onSubmit={(event) => void updatePin(event)}>
+            <h3>Change PIN</h3>
+            <input
+              aria-label="Current PIN"
+              className="form-input"
+              inputMode="numeric"
+              maxLength={8}
+              onChange={(event) => setCurrentPin(event.target.value.replace(/\D/g, "").slice(0, 8))}
+              placeholder="Current 8-digit PIN"
+              type="password"
+              value={currentPin}
+              required
+            />
+            <input
+              aria-label="New PIN"
+              className="form-input"
+              inputMode="numeric"
+              maxLength={8}
+              onChange={(event) => setNextPin(event.target.value.replace(/\D/g, "").slice(0, 8))}
+              placeholder="New 8-digit PIN"
+              type="password"
+              value={nextPin}
+              required
+            />
+            <input
+              aria-label="Confirm new PIN"
+              className="form-input"
+              inputMode="numeric"
+              maxLength={8}
+              onChange={(event) => setConfirmNextPin(event.target.value.replace(/\D/g, "").slice(0, 8))}
+              placeholder="Confirm new PIN"
+              type="password"
+              value={confirmNextPin}
+              required
+            />
+            <button className="secondary-btn" disabled={busy || currentPin.length !== 8 || nextPin.length !== 8 || confirmNextPin.length !== 8}>
+              Update PIN
+            </button>
+          </form>
+          <p className="offline-pending-count">{pendingCount} pending offline change(s)</p>
+          <button className="secondary-btn danger-action" disabled={busy} onClick={() => void disable()}>
+            Remove local copy
+          </button>
+        </>
+      )}
+      <label className="offline-toggle offline-auto-sync">
+        <input type="checkbox" disabled checked={false} readOnly />
+        <span>Sync changes while signed out</span>
+      </label>
+      <p className="offline-settings-note">When signed out, pending changes sync after you sign back in. Your account password is never stored on this device.</p>
+      {message && <p className="auth-notice">{message}</p>}
+      {error && <p className="auth-error">{error}</p>}
+    </section>
+  );
+}

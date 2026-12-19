@@ -74,6 +74,17 @@ export async function POST(
 ) {
   try {
     const user = await requireUser();
+    const operationId = request.headers.get("idempotency-key");
+    if (operationId && !z.string().uuid().safeParse(operationId).success)
+      return NextResponse.json({ error: "Invalid idempotency key." }, { status: 400 });
+    const posts = await collection<any>("posts");
+    if (operationId) {
+      const existing = await posts.findOne({ _id: operationId });
+      if (existing)
+        return existing.authorId === user.id
+          ? NextResponse.json({ post: existing }, { status: 200 })
+          : NextResponse.json({ error: "Unable to publish post." }, { status: 409 });
+    }
     const input = postSchema.parse(await request.json());
     const board = await (
       await collection<any>("boards")
@@ -99,7 +110,8 @@ export async function POST(
     const now = new Date();
     const safeHtml = sanitizeHtml(input.contentHtml);
     const post = {
-      id: crypto.randomUUID(),
+      ...(operationId ? { _id: operationId } : {}),
+      id: operationId || crypto.randomUUID(),
       boardId: board.id,
       authorId: user.id,
       authorName: user.name,
@@ -113,7 +125,7 @@ export async function POST(
       createdAt: now,
       updatedAt: now,
     };
-    await (await collection("posts")).insertOne(post);
+    await posts.insertOne(post);
     // The author starts subscribed to their own thread, but can opt out in its
     // conversation notification settings just like every other participant.
     await (

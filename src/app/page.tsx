@@ -13,6 +13,11 @@ import { FullPageLoader } from "@/components/loading";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { ThreadChat } from "@/components/thread-chat";
 import { Board, Post } from "@/lib/types";
+import {
+  clearLocalCopy,
+  listOfflineProfiles,
+  type OfflineProfile,
+} from "@/lib/offline-storage";
 
 type View = "home" | "boards" | "bookmarks" | "archive" | "settings" | "search";
 type User = {
@@ -91,6 +96,8 @@ export default function StaffroomApp() {
   const [showProfile, setShowProfile] = useState(false);
   const [pendingDeletePost, setPendingDeletePost] = useState<Post | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [logoutProfile, setLogoutProfile] = useState<OfflineProfile | null>(null);
+  const [logoutBusy, setLogoutBusy] = useState(false);
   const [toast, setToast] = useState("");
   const [globalSearch, setGlobalSearch] = useState("");
   const [boardSearch, setBoardSearch] = useState("");
@@ -468,11 +475,11 @@ export default function StaffroomApp() {
     if (status === "published")
       setPosts((current) => [mapPost(data.post), ...current]);
     setShowComposer(false);
-    notify(
-      status === "published"
+    notify(data.queued
+      ? "Your post is saved on this device and will sync when online"
+      : status === "published"
         ? "Your post was published"
-        : "Your draft was saved",
-    );
+        : "Your draft was saved");
   }
   async function createBoard(input: {
     name: string;
@@ -491,6 +498,13 @@ export default function StaffroomApp() {
       return;
     }
     setShowBoardComposer(false);
+    if (data.queued) {
+      setBoards((current) => [data.board, ...current.filter((item) => item.id !== data.board.id)]);
+      setSelectedBoardId(data.board.id);
+      setView("boards");
+      notify("Message board saved locally and queued to sync");
+      return;
+    }
     await loadWorkspace();
     setSelectedBoardId(data.board.id);
     setView("boards");
@@ -548,9 +562,25 @@ export default function StaffroomApp() {
     setDeleteBusy(false);
     setPendingDeletePost(null);
   }
+  async function confirmLogout(removeLocalCopy: boolean) {
+    setLogoutBusy(true);
+    try {
+      if (removeLocalCopy && user) await clearLocalCopy(user.id);
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login";
+    } finally {
+      setLogoutBusy(false);
+    }
+  }
   async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    window.location.href = "/login";
+    if (!user) {
+      await confirmLogout(false);
+      return;
+    }
+    const profiles = await listOfflineProfiles().catch(() => []);
+    const local = profiles.find((item) => item.userId === user.id);
+    if (local) setLogoutProfile(local);
+    else await confirmLogout(false);
   }
   useEffect(() => {
     const avatar = document.querySelector<HTMLElement>(
@@ -580,7 +610,7 @@ export default function StaffroomApp() {
   }, [showProfile]);
 
   if (loading)
-    return <FullPageLoader message="Connecting to your school workspace…" />;
+    return <FullPageLoader />;
   if (!user) return null;
 
   return (
@@ -813,6 +843,40 @@ export default function StaffroomApp() {
           onConfirm={() => void confirmDeletePost()}
           onCancel={() => setPendingDeletePost(null)}
         />
+      )}
+      {logoutProfile && (
+        <div className="modal-backdrop" role="presentation">
+          <section className="modal" role="dialog" aria-modal="true" aria-labelledby="logout-local-title">
+            <div className="modal-header">
+              <div>
+                <h2 id="logout-local-title">Keep your local copy?</h2>
+                <p>{logoutProfile.pendingCount} pending change(s) are saved on this device.</p>
+              </div>
+              <button
+                className="modal-close"
+                disabled={logoutBusy}
+                onClick={() => void confirmLogout(false)}
+                aria-label="Keep local copy and sign out"
+              >
+                ×
+              </button>
+            </div>
+            <div className="modal-body">
+              <p>Your local copy remains encrypted and can be unlocked with your PIN after sign-out.</p>
+            </div>
+            <div className="modal-footer">
+              <button className="secondary-btn" disabled={logoutBusy} onClick={() => setLogoutProfile(null)}>
+                Cancel
+              </button>
+              <button className="secondary-btn danger-action" disabled={logoutBusy} onClick={() => void confirmLogout(true)}>
+                Remove local copy and sign out
+              </button>
+              <button className="primary-btn" disabled={logoutBusy} onClick={() => void confirmLogout(false)}>
+                Keep copy and sign out
+              </button>
+            </div>
+          </section>
+        </div>
       )}
     </>
   );

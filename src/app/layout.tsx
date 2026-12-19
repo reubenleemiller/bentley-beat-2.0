@@ -1,20 +1,41 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import 'katex/dist/katex.min.css';
 import { getSiteSettings } from '@/lib/site-settings';
+import { StartupLoader } from '@/components/startup-loader';
+import { ClientBootstrap } from '@/components/client-bootstrap';
 
 export const dynamic = 'force-dynamic';
+export const viewport: Viewport = {
+  themeColor: '#18353d',
+  viewportFit: 'cover',
+};
 
 export async function generateMetadata(): Promise<Metadata> {
   let name = process.env.NEXT_PUBLIC_SITE_NAME || 'Staffroom';
   try { name = (await getSiteSettings()).name; } catch { /* Use the environment fallback when the database is unavailable. */ }
-  return { title: `${name} | School communication, made simple`, description: 'A calm, focused home for school staff communication.', icons: { icon: '/api/favicon?v=3' } };
+  return {
+    title: `${name} | School communication, made simple`,
+    description: 'A calm, focused home for school staff communication.',
+    applicationName: name,
+    manifest: '/manifest.webmanifest',
+    appleWebApp: { capable: true, statusBarStyle: 'default', title: name },
+    icons: {
+      icon: ['/api/favicon?v=3', { url: '/icons/staffroom-192.png', sizes: '192x192', type: 'image/png' }],
+      apple: [{ url: '/icons/staffroom-180.png', sizes: '180x180', type: 'image/png' }],
+    },
+    other: { 'mobile-web-app-capable': 'yes' },
+  };
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <StartupLoader />
+        <ClientBootstrap />
+        {children}
+      </body>
     </html>
   );
 }

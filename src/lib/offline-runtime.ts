@@ -1,0 +1,356 @@
+"use client";
+
+import {
+  enqueueOfflineOperation,
+  isLocalCopyUnlocked,
+  listOfflineOperations,
+  listOfflineProfiles,
+  readCachedResponse,
+  removeOfflineOperation,
+  saveCachedResponse,
+  updateOfflineOperation,
+  updateOfflineIdentity,
+  type OfflineOperation,
+  type OfflineProfile,
+} from "@/lib/offline-storage";
+
+type CachedUser = {
+  id: string;
+  email: string;
+  name: string;
+  firstName?: string;
+  lastName?: string;
+  avatarUrl?: string;
+};
+
+let originalFetch: typeof window.fetch | undefined;
+let currentUser: CachedUser | null = null;
+let pendingCache: Array<{ userId?: string; url: string; value: unknown }> = [];
+let syncing = false;
+
+const isAuthPath = (path: string) => path.startsWith("/api/auth/");
+
+function responseFromJson(value: unknown, status = 200): Response {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function supportedOperation(path: string, method: string, body: any) {
+  if (method === "POST" && path === "/api/boards")
+    return { type: "board", id: crypto.randomUUID() };
+  if (method === "POST" && /^\/api\/boards\/[^/]+\/posts$/.test(path))
+    return { type: "post", id: crypto.randomUUID() };
+  if (
+    method === "POST" &&
+    /^\/api\/posts\/[^/]+\/chat$/.test(path) &&
+    typeof body?.body === "string"
+  )
+    return { type: "reply", id: crypto.randomUUID() };
+  if (method === "PATCH" && path === "/api/profile")
+    return { type: "profile", id: crypto.randomUUID() };
+  return null;
+}
+
+async function saveOfflineRequest(
+  path: string,
+  method: "POST" | "PATCH",
+  body: Record<string, unknown>,
+  id: string,
+): Promise<Response> {
+  if (!currentUser) throw new Error("Sign in before saving offline changes.");
+  const operation = await enqueueOfflineOperation({
+    id,
+    userId: currentUser.id,
+    url: path,
+    method,
+    body,
+  });
+  window.dispatchEvent(new CustomEvent("offline-operation-queued", { detail: operation }));
+
+  if (path === "/api/boards") {
+    return responseFromJson({
+      queued: true,
+      board: {
+        ...body,
+        id,
+        ownerId: currentUser.id,
+        owner: currentUser.name,
+        initials: currentUser.name.slice(0, 2).toUpperCase(),
+        subscribers: 1,
+        unread: 0,
+        archived: false,
+        locked: false,
+      },
+    }, 202);
+  }
+  if (path.endsWith("/posts")) {
+    const boardId = path.split("/")[3];
+    return responseFromJson({
+      queued: true,
+      post: {
+        ...body,
+        id,
+        boardId,
+        authorId: currentUser.id,
+        authorName: currentUser.name,
+        searchText: String(body.contentHtml || "").replace(/<[^>]*>/g, " ").trim(),
+        replyCount: 0,
+        createdAt: new Date().toISOString(),
+        publishedAt: body.status === "published" ? new Date().toISOString() : null,
+      },
+    }, 202);
+  }
+  if (path.endsWith("/chat")) {
+    return responseFromJson({
+      queued: true,
+      message: {
+        id,
+        postId: path.split("/")[3],
+        authorId: currentUser.id,
+        authorName: currentUser.name,
+        body: body.body,
+        createdAt: new Date().toISOString(),
+      },
+    }, 202);
+  }
+  return responseFromJson({
+    queued: true,
+    user: { ...currentUser, ...body, name: `${body.firstName} ${body.lastName}` },
+  }, 202);
+}
+
+async function cacheResponse(userId: string, url: string, value: unknown) {
+  if (isLocalCopyUnlocked(userId)) {
+    await saveCachedResponse(userId, url, value);
+    return;
+  }
+  pendingCache = [...pendingCache.filter((item) => item.url !== url), { userId, url, value }].slice(-60);
+}
+
+async function reconcileOfflineOperation(
+  userId: string,
+  operation: OfflineOperation,
+  response: Response,
+): Promise<void> {
+  const result = await response.clone().json();
+  if (operation.url === "/api/boards" && result.board) {
+    const url = "/api/boards";
+    const cached = await readCachedResponse<{ boards?: Array<{ id: string }> }>(userId, url);
+    const boards = (cached?.boards || []).filter((board) => board.id !== result.board.id);
+    await saveCachedResponse(userId, url, {
+      ...(cached || {}),
+      boards: [result.board, ...boards],
+    });
+    return;
+  }
+  const postPath = operation.url.match(/^\/api\/boards\/([^/]+)\/posts$/);
+  if (postPath && result.post) {
+    const url = `${operation.url}`;
+    const cached = await readCachedResponse<{ posts?: Array<{ id: string }> }>(userId, url);
+    const posts = (cached?.posts || []).filter((post) => post.id !== result.post.id);
+    await saveCachedResponse(userId, url, { ...cached, posts: [result.post, ...posts] });
+    return;
+  }
+  const replyPath = operation.url.match(/^\/api\/posts\/([^/]+)\/chat$/);
+  if (replyPath && result.message) {
+    const url = operation.url;
+    const cached = await readCachedResponse<{ messages?: Array<{ id: string }> }>(userId, url);
+    const messages = (cached?.messages || []).filter((message) => message.id !== result.message.id);
+    await saveCachedResponse(userId, url, { ...cached, messages: [...messages, result.message] });
+    return;
+  }
+  if (operation.url === "/api/profile" && result.user) {
+    await updateOfflineIdentity({
+      userId,
+      email: result.user.email,
+      name: result.user.name,
+    });
+  }
+}
+
+async function authenticated(user: CachedUser | null) {
+  currentUser = user;
+  if (!user) return;
+  const profiles = await listOfflineProfiles();
+  const profile = profiles.find((item) => item.userId === user.id);
+  const offlineProfile = { user };
+  if (isLocalCopyUnlocked(user.id)) {
+    await saveCachedResponse(user.id, "/api/offline-profile", offlineProfile);
+  } else {
+    pendingCache = [
+      ...pendingCache.filter((item) => item.url !== "/api/offline-profile"),
+      { userId: user.id, url: "/api/offline-profile", value: offlineProfile },
+    ].slice(-60);
+  }
+  window.dispatchEvent(new CustomEvent("offline-authenticated", {
+    detail: { user, profile, unlocked: isLocalCopyUnlocked(user.id) },
+  }));
+  if (isLocalCopyUnlocked(user.id)) {
+    await cachePendingResponses(user.id);
+  }
+  void syncOfflineChanges(user.id);
+}
+
+export async function activateOfflineUser(user: CachedUser): Promise<void> {
+  await authenticated(user);
+}
+
+export async function cachePendingResponses(userId: string): Promise<void> {
+  const waiting = pendingCache.filter((item) => !item.userId || item.userId === userId);
+  pendingCache = pendingCache.filter((item) => !waiting.includes(item));
+  await Promise.all(waiting.map((item) => saveCachedResponse(userId, item.url, item.value)));
+}
+
+async function signedInUserId(): Promise<string | null> {
+  if (!originalFetch) return null;
+  const response = await originalFetch("/api/auth/me", {
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("Unable to verify the current account.");
+  const result = await response.json();
+  return typeof result.user?.id === "string" ? result.user.id : null;
+}
+
+export function installOfflineFetch(): void {
+  if (typeof window === "undefined" || originalFetch) return;
+  originalFetch = window.fetch.bind(window);
+  const networkFetch = originalFetch;
+
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const requestUrl = input instanceof Request ? input.url : String(input);
+    const url = new URL(requestUrl, window.location.href);
+    const path = `${url.pathname}${url.search}`;
+    const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+    const bodyText = typeof init?.body === "string" ? init.body : "";
+    let body: any = {};
+    if (bodyText) {
+      try { body = JSON.parse(bodyText); } catch { body = {}; }
+    }
+
+    if (method === "GET" && path.startsWith("/api/") && !isAuthPath(url.pathname)) {
+      try {
+        const response = await networkFetch(input, init);
+        if (response.ok && currentUser) {
+          const value = await response.clone().json().catch(() => null);
+          if (value !== null) await cacheResponse(currentUser.id, path, value);
+        }
+        return response;
+      } catch (error) {
+        if (currentUser && isLocalCopyUnlocked(currentUser.id)) {
+          const value = await readCachedResponse(currentUser.id, path);
+          if (value !== undefined) return responseFromJson(value);
+        }
+        throw error;
+      }
+    }
+
+    const supported = supportedOperation(url.pathname, method, body);
+    if (supported && navigator.onLine === false)
+      return saveOfflineRequest(path, method as "POST" | "PATCH", body, supported.id);
+
+    try {
+      const response = await networkFetch(input, init);
+      if (url.pathname === "/api/auth/me") {
+        const value = await response.clone().json().catch(() => null);
+        await authenticated(value?.user || null);
+      }
+      return response;
+    } catch (error) {
+      if (supported) return saveOfflineRequest(path, method as "POST" | "PATCH", body, supported.id);
+      throw error;
+    }
+  };
+}
+
+export async function syncOfflineChanges(userId: string): Promise<void> {
+  if (
+    syncing ||
+    navigator.onLine === false ||
+    !originalFetch ||
+    !isLocalCopyUnlocked(userId)
+  ) return;
+  syncing = true;
+  try {
+    const profiles = await listOfflineProfiles();
+    const profile: OfflineProfile | undefined = profiles.find((item) => item.userId === userId);
+    const operations = await listOfflineOperations(userId);
+    let activeUserId: string | null;
+    try {
+      activeUserId = await signedInUserId();
+    } catch {
+      window.dispatchEvent(new CustomEvent("offline-sync-waiting", { detail: { userId } }));
+      return;
+    }
+    if (activeUserId !== userId) {
+      window.dispatchEvent(new CustomEvent("offline-sign-in-required", {
+        detail: { userId, accountMismatch: Boolean(activeUserId) },
+      }));
+      return;
+    }
+    for (const operation of operations) {
+      const send = () => originalFetch!(operation.url, {
+        method: operation.method,
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": operation.id,
+        },
+        body: JSON.stringify(operation.body),
+        credentials: "include",
+      });
+      let response: Response;
+      try {
+        response = await send();
+      } catch {
+        window.dispatchEvent(new CustomEvent("offline-sync-waiting", { detail: { userId } }));
+        break;
+      }
+      if (response.status === 401 || response.redirected) {
+        if (profile?.reminderToken) {
+          await originalFetch("/api/auth/offline-reminder", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ token: profile.reminderToken }),
+          });
+        }
+        window.dispatchEvent(new CustomEvent("offline-sign-in-required", { detail: { userId } }));
+        break;
+      }
+      if (!response.ok) {
+        const details = await response.json().catch(() => ({}));
+        const failed: OfflineOperation = {
+          ...operation,
+          status: "failed",
+          lastError: details.error || `Sync failed (${response.status}).`,
+        };
+        await updateOfflineOperation(failed);
+        window.dispatchEvent(new CustomEvent("offline-operation-failed", { detail: failed }));
+        break;
+      }
+      try {
+        await reconcileOfflineOperation(userId, operation, response);
+      } catch (error) {
+        const failed: OfflineOperation = {
+          ...operation,
+          status: "failed",
+          lastError: error instanceof Error
+            ? `Saved remotely, but the local copy could not be updated: ${error.message}`
+            : "Saved remotely, but the local copy could not be updated.",
+        };
+        await updateOfflineOperation(failed);
+        window.dispatchEvent(new CustomEvent("offline-operation-failed", { detail: failed }));
+        break;
+      }
+      await removeOfflineOperation(userId, operation.id);
+      window.dispatchEvent(new CustomEvent("offline-operation-synced", { detail: operation }));
+    }
+  } finally {
+    syncing = false;
+  }
+}
+
+export function currentOfflineUser(): CachedUser | null {
+  return currentUser;
+}

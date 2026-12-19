@@ -454,7 +454,7 @@ export default function AdminConsole() {
   }
 
   if (loading || !user)
-    return <FullPageLoader message="Loading administrator workspace…" />;
+    return <FullPageLoader />;
   return (
     <>
       <div className="main-area" style={{ minHeight: "100vh" }}>

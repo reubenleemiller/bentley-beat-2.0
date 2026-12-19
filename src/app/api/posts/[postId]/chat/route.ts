@@ -94,6 +94,17 @@ export async function POST(
       return NextResponse.json({ ok: true });
     }
     const input = messageSchema.parse(body);
+    const operationId = request.headers.get("idempotency-key");
+    if (operationId && !z.string().uuid().safeParse(operationId).success)
+      return NextResponse.json({ error: "Invalid idempotency key." }, { status: 400 });
+    const messages = await collection<any>("chatMessages");
+    if (operationId) {
+      const existing = await messages.findOne({ _id: operationId });
+      if (existing)
+        return existing.authorId === user.id
+          ? NextResponse.json({ message: existing }, { status: 200 })
+          : NextResponse.json({ error: "Unable to send message." }, { status: 409 });
+    }
     const posts = await collection<any>("posts");
     const post = await posts.findOne({
       id: params.postId,
@@ -127,7 +138,8 @@ export async function POST(
       { upsert: true },
     );
     const message = {
-      id: crypto.randomUUID(),
+      ...(operationId ? { _id: operationId } : {}),
+      id: operationId || crypto.randomUUID(),
       postId: post.id,
       boardId: post.boardId,
       authorId: user.id,
@@ -137,7 +149,7 @@ export async function POST(
       createdAt: now,
       updatedAt: now,
     };
-    await (await collection("chatMessages")).insertOne(message);
+    await messages.insertOne(message);
     await posts.updateOne(
       { id: post.id },
       { $inc: { replyCount: 1 }, $set: { updatedAt: now } },
