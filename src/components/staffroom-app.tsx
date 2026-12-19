@@ -603,6 +603,10 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
     }
   }
   async function logout() {
+    if (offline) {
+      offline.lock();
+      return;
+    }
     if (!user) {
       await confirmLogout(false);
       return;
