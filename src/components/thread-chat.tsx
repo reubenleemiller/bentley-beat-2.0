@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon, Spinner } from "./icons";
+import { currentOfflineUser } from "@/lib/offline-runtime";
+import { listOfflineOperations } from "@/lib/offline-storage";
 
 type Message = {
   id: string;
@@ -71,6 +73,7 @@ export function ThreadChat({
     emailAllReplies: false,
   });
   const [savingSettings, setSavingSettings] = useState(false);
+  const [pendingReplies, setPendingReplies] = useState<Record<string, "pending" | "failed">>({});
   const typingTimer = useRef<number>();
   const sendingRef = useRef(false);
   const settingsOpenRef = useRef(false);
@@ -127,6 +130,33 @@ export function ThreadChat({
       });
     };
   }, [repliesCollapsed, settingsOpen, loadConversation, postId]);
+  useEffect(() => {
+    const refreshPendingReplies = () => {
+      const user = currentOfflineUser();
+      if (!user) {
+        setPendingReplies({});
+        return;
+      }
+      void listOfflineOperations(user.id)
+        .then((operations) => {
+          const next: Record<string, "pending" | "failed"> = {};
+          operations.forEach((operation) => {
+            if (operation.url === `/api/posts/${postId}/chat` && operation.method === "POST") {
+              next[operation.id] = operation.status;
+              return;
+            }
+            const target = operation.url.match(new RegExp(`^/api/posts/${postId}/chat/([^/]+)$`));
+            if (target && (operation.method === "PATCH" || operation.method === "DELETE"))
+              next[target[1]] = operation.status;
+          });
+          setPendingReplies(next);
+        })
+        .catch(() => setPendingReplies({}));
+    };
+    refreshPendingReplies();
+    window.addEventListener("offline-queue-change", refreshPendingReplies);
+    return () => window.removeEventListener("offline-queue-change", refreshPendingReplies);
+  }, [postId]);
   useEffect(() => {
     if (!settingsOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -353,8 +383,12 @@ export function ThreadChat({
           ) : messages.length ? (
             <div className="thread-messages">
               {messages.map((message) => (
+                (() => {
+                  const pendingStatus = pendingReplies[message.id];
+                  const isOwn = message.authorId === viewerId || message.authorId === currentOfflineUser()?.id;
+                  return (
                 <div
-                  className={`thread-message ${message.authorId === viewerId ? "is-own" : ""}`}
+                  className={`thread-message ${isOwn ? "is-own" : ""}`}
                   key={message.id}
                 >
                   <span className="thread-avatar">
@@ -371,6 +405,11 @@ export function ThreadChat({
                         {dateLabel(message.createdAt)}
                         {message.editedAt ? " · edited" : ""}
                       </span>
+                      {pendingStatus && (
+                        <span className={`status-pill offline-change-badge ${pendingStatus === "failed" ? "failed" : ""}`}>
+                          {pendingStatus === "failed" ? "Needs attention" : "Waiting to sync"}
+                        </span>
+                      )}
                     </div>
                     {editingId === message.id ? (
                       <div className="thread-edit">
@@ -414,7 +453,7 @@ export function ThreadChat({
                     ) : (
                       <p>{message.body}</p>
                     )}
-                    {message.authorId === viewerId &&
+                    {isOwn &&
                       editingId !== message.id && (
                         <div className="thread-message-actions">
                           <button
@@ -436,6 +475,8 @@ export function ThreadChat({
                       )}
                   </div>
                 </div>
+                  );
+                })()
               ))}
             </div>
           ) : (

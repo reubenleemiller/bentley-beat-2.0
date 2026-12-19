@@ -114,6 +114,8 @@ function supportedOperation(path: string, method: string, body: any) {
     return { type: "reply", id: crypto.randomUUID() };
   if (method === "PATCH" && path === "/api/profile")
     return { type: "profile", id: crypto.randomUUID() };
+  if (method === "PATCH" && /^\/api\/posts\/[^/]+\/chat\/[^/]+$/.test(path))
+    return { type: "reply-update", id: crypto.randomUUID() };
   if (method === "DELETE" && /^\/api\/boards\/[^/]+$/.test(path))
     return { type: "board-delete", id: crypto.randomUUID() };
   if (method === "DELETE" && /^\/api\/boards\/[^/]+\/posts\/[^/]+$/.test(path))
@@ -249,6 +251,25 @@ async function saveOfflineRequest(
       queued: true,
       message,
     }, 202);
+  }
+  const replyUpdate = path.match(/^\/api\/posts\/([^/]+)\/chat\/([^/]+)$/);
+  if (method === "PATCH" && replyUpdate) {
+    const url = `/api/posts/${replyUpdate[1]}/chat`;
+    const cached = await readCachedResponse<{ messages?: Array<Record<string, unknown>> }>(currentUser.id, url);
+    const existing = cached?.messages?.find((item) => item.id === replyUpdate[2]);
+    const message = {
+      ...existing,
+      ...body,
+      id: replyUpdate[2],
+      postId: replyUpdate[1],
+      editedAt: new Date().toISOString(),
+    };
+    if (cached?.messages)
+      await saveCachedResponse(currentUser.id, url, {
+        ...cached,
+        messages: cached.messages.map((item) => item.id === replyUpdate[2] ? message : item),
+      });
+    return responseFromJson({ queued: true, message }, 202);
   }
   const firstName = typeof body.firstName === "string" ? body.firstName : currentUser.firstName || "";
   const lastName = typeof body.lastName === "string" ? body.lastName : currentUser.lastName || "";
