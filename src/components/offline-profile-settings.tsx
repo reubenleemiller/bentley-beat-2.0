@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import {
   changeLocalPin,
+  clearDownloadedWorkspace,
   clearLocalCopy,
   enableLocalCopy,
   listOfflineProfiles,
@@ -26,7 +27,7 @@ export function OfflineProfileSettings({ profile }: Props) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
-  const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
+  const [removeMode, setRemoveMode] = useState<"downloaded" | "disabled" | null>(null);
 
   useEffect(() => {
     const refresh = () => {
@@ -92,10 +93,27 @@ export function OfflineProfileSettings({ profile }: Props) {
       setCopyEnabled(false);
       setPendingCount(0);
       setDownloaded(false);
-      setShowRemoveConfirm(false);
+      setRemoveMode(null);
       setMessage("The local copy and pending changes were removed.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to remove the local copy.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeDownloadedCopy() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await clearDownloadedWorkspace(profile.id);
+      setPendingCount(0);
+      setDownloaded(false);
+      setRemoveMode(null);
+      setMessage("Downloaded workspace data was removed. You can download a new local workspace at any time.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to remove downloaded workspace data.");
     } finally {
       setBusy(false);
     }
@@ -268,10 +286,10 @@ export function OfflineProfileSettings({ profile }: Props) {
           <button className="secondary-btn" disabled={busy || pendingCount === 0} onClick={() => void syncNow()}>
             Sync saved changes
           </button>
-          <button className="secondary-btn danger-action" disabled={busy} onClick={() => setShowRemoveConfirm(true)}>
+          <button className="secondary-btn danger-action" disabled={busy} onClick={() => setRemoveMode("downloaded")}>
             Remove local copy
           </button>
-          {!copyEnabled && <button className="secondary-btn danger-action" disabled={busy} onClick={() => setShowRemoveConfirm(true)}>Save offline settings</button>}
+          {!copyEnabled && <button className="secondary-btn danger-action" disabled={busy} onClick={() => setRemoveMode("disabled")}>Save offline settings</button>}
         </>
       ) : null}
       <p className="offline-settings-note">Pending changes sync only after you sign back in to the same account. Your account password is never stored on this device.</p>
@@ -294,12 +312,12 @@ export function OfflineProfileSettings({ profile }: Props) {
         </section>
       </div>
     )}
-    {showRemoveConfirm && (
+    {removeMode && (
       <div className="modal-backdrop" role="presentation">
         <section className="modal" role="dialog" aria-modal="true" aria-labelledby="offline-remove-title">
-          <div className="modal-header"><div><h2 id="offline-remove-title">Remove local copy?</h2><p>{pendingCount} pending change(s) saved on this device will also be removed.</p></div><button className="modal-close" disabled={busy} onClick={() => setShowRemoveConfirm(false)} aria-label="Dismiss">×</button></div>
-          <div className="modal-body"><p>This removes the encrypted workspace from this device. Your saved PIN remains on this device, and your online account is unchanged.</p></div>
-          <div className="modal-footer"><button className="secondary-btn" disabled={busy} onClick={() => setShowRemoveConfirm(false)}>Cancel</button><button className="secondary-btn danger-action" disabled={busy} onClick={() => void disable()}>Remove local copy</button></div>
+          <div className="modal-header"><div><h2 id="offline-remove-title">{removeMode === "downloaded" ? "Remove downloaded workspace?" : "Disable local copy?"}</h2><p>{pendingCount} pending change(s) saved on this device will also be removed.</p></div><button className="modal-close" disabled={busy} onClick={() => setRemoveMode(null)} aria-label="Dismiss">×</button></div>
+          <div className="modal-body"><p>{removeMode === "downloaded" ? "This clears all downloaded workspace data and queued changes. Your PIN stays saved, and you can download a new local workspace immediately." : "This clears the encrypted workspace and disables local-copy access. Your saved PIN remains on this device, and your online account is unchanged."}</p></div>
+          <div className="modal-footer"><button className="secondary-btn" disabled={busy} onClick={() => setRemoveMode(null)}>Cancel</button><button className="secondary-btn danger-action" disabled={busy} onClick={() => void (removeMode === "downloaded" ? removeDownloadedCopy() : disable())}>{removeMode === "downloaded" ? "Remove downloaded data" : "Disable local copy"}</button></div>
         </section>
       </div>
     )}
