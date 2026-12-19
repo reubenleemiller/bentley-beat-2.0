@@ -6,7 +6,8 @@ export function StartupLoader() {
   const [visible, setVisible] = useState(true);
 
   useEffect(() => {
-    setVisible(false);
+    const timer = window.setTimeout(() => setVisible(false), 1000);
+    return () => window.clearTimeout(timer);
   }, []);
 
   return visible ? (
