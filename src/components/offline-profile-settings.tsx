@@ -15,6 +15,7 @@ export function OfflineProfileSettings({ profile }: Props) {
   const [enabled, setEnabled] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
+  const [downloaded, setDownloaded] = useState(false);
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
   const [currentPin, setCurrentPin] = useState("");
@@ -32,13 +33,18 @@ export function OfflineProfileSettings({ profile }: Props) {
         setEnabled(Boolean(local));
         if (local) setSettingUp(false);
         setPendingCount(local?.pendingCount || 0);
+        setDownloaded(Boolean(local?.downloadedAt));
       }).catch((caught) => {
         setError(caught instanceof Error ? caught.message : "Unable to read local-copy settings.");
       });
     };
     refresh();
     window.addEventListener("offline-queue-change", refresh);
-    return () => window.removeEventListener("offline-queue-change", refresh);
+    window.addEventListener("offline-copy-downloaded", refresh);
+    return () => {
+      window.removeEventListener("offline-queue-change", refresh);
+      window.removeEventListener("offline-copy-downloaded", refresh);
+    };
   }, [profile.id]);
 
   async function enable(event: FormEvent) {
@@ -249,8 +255,8 @@ export function OfflineProfileSettings({ profile }: Props) {
             </button>
           </form>
           <p className="offline-pending-count">{pendingCount} pending offline change(s)</p>
-          <button className="secondary-btn offline-download-action" disabled={busy} onClick={() => void downloadWorkspace()}>
-            Download / refresh local workspace
+          <button className="secondary-btn offline-download-action" disabled={busy || downloaded} onClick={() => void downloadWorkspace()}>
+            {downloaded ? "Local workspace downloaded" : "Download local workspace"}
           </button>
           <button className="secondary-btn" disabled={busy || pendingCount === 0} onClick={() => void syncNow()}>
             Sync saved changes

@@ -5,6 +5,7 @@ import {
   isLocalCopyUnlocked,
   listOfflineOperations,
   listOfflineProfiles,
+  markLocalCopyDownloaded,
   readCachedResponse,
   readCachedWorkspace,
   removeOfflineOperation,
@@ -49,7 +50,7 @@ async function responseAsDataUrl(response: Response): Promise<string | null> {
   return `data:${contentType};base64,${btoa(binary)}`;
 }
 
-const uploadedImageUrl = /\/api\/uploads\/[a-f\d]{24}/gi;
+const uploadedImageUrl = /(?:(?:https?:\/\/[^/"'\s]+)?\/api\/uploads\/[a-f\d]{24})(?:\?[^"'\s<)]*)?/gi;
 
 function collectUploadedImageUrls(value: unknown, urls: Set<string>): void {
   if (typeof value === "string") {
@@ -321,6 +322,7 @@ export async function warmOfflineWorkspace(userId: string): Promise<void> {
       if (response.ok) await saveCachedResponse(userId, url, await response.json());
     }));
     await localiseCachedImages(userId);
+    await markLocalCopyDownloaded(userId);
   } catch {
     // A partially warmed encrypted cache is still useful; the next signed-in
     // request or unlock event will attempt the remaining responses again.

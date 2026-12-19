@@ -2038,11 +2038,15 @@ button {
 .startup-loader {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  z-index: 2147483647;
   display: grid;
   place-items: center;
+  width: 100vw;
+  min-height: 100dvh;
   overflow: hidden;
+  isolation: isolate;
   background: var(--paper, #fbfcfa);
+  transform: translateZ(0);
 }
 
 @media (max-width: 1050px) {
@@ -4227,7 +4231,7 @@ select.form-input {
   position: relative;
   width: 144px;
   height: 144px;
-  margin: 4px auto 10px;
+  margin: 16px auto;
 }
 .offline-download-circle svg {
   width: 100%;

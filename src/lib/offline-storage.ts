@@ -11,6 +11,7 @@ export type OfflineProfile = {
   name: string;
   enabled: boolean;
   pendingCount: number;
+  downloadedAt?: number;
   salt: string;
   verifier: Ciphertext;
 };
@@ -217,6 +218,13 @@ export async function changeLocalPin(userId: string, oldPin: string, newPin: str
 export async function updateOfflineIdentity(input: { userId: string; email: string; name: string }): Promise<void> {
   const saved = await profile(input.userId);
   if (saved) await saveProfile({ ...saved, email: input.email, name: input.name });
+}
+
+export async function markLocalCopyDownloaded(userId: string): Promise<void> {
+  const saved = await profile(userId);
+  if (!saved) return;
+  await saveProfile({ ...saved, downloadedAt: Date.now() });
+  window.dispatchEvent(new CustomEvent("offline-copy-downloaded"));
 }
 
 export async function saveCachedResponse(userId: string, url: string, value: unknown): Promise<void> {
