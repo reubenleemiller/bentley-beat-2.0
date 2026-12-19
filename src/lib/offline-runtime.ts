@@ -106,12 +106,53 @@ function supportedOperation(path: string, method: string, body: any) {
     return { type: "reply", id: crypto.randomUUID() };
   if (method === "PATCH" && path === "/api/profile")
     return { type: "profile", id: crypto.randomUUID() };
+  if (method === "DELETE" && /^\/api\/boards\/[^/]+$/.test(path))
+    return { type: "board-delete", id: crypto.randomUUID() };
+  if (method === "DELETE" && /^\/api\/boards\/[^/]+\/posts\/[^/]+$/.test(path))
+    return { type: "post-delete", id: crypto.randomUUID() };
+  if (method === "DELETE" && /^\/api\/posts\/[^/]+\/chat\/[^/]+$/.test(path))
+    return { type: "reply-delete", id: crypto.randomUUID() };
   return null;
+}
+
+async function applyQueuedDeletion(userId: string, path: string): Promise<void> {
+  const board = path.match(/^\/api\/boards\/([^/]+)$/);
+  if (board) {
+    const cached = await readCachedResponse<{ boards?: Array<Record<string, unknown>> }>(userId, "/api/boards");
+    if (cached?.boards)
+      await saveCachedResponse(userId, "/api/boards", {
+        ...cached,
+        boards: cached.boards.filter((item) => item.id !== board[1]),
+      });
+    return;
+  }
+
+  const post = path.match(/^\/api\/boards\/([^/]+)\/posts\/([^/]+)$/);
+  if (post) {
+    const url = `/api/boards/${post[1]}/posts`;
+    const cached = await readCachedResponse<{ posts?: Array<Record<string, unknown>> }>(userId, url);
+    if (cached?.posts)
+      await saveCachedResponse(userId, url, {
+        ...cached,
+        posts: cached.posts.filter((item) => item.id !== post[2]),
+      });
+    return;
+  }
+
+  const reply = path.match(/^\/api\/posts\/([^/]+)\/chat\/([^/]+)$/);
+  if (!reply) return;
+  const url = `/api/posts/${reply[1]}/chat`;
+  const cached = await readCachedResponse<{ messages?: Array<Record<string, unknown>> }>(userId, url);
+  if (cached?.messages)
+    await saveCachedResponse(userId, url, {
+      ...cached,
+      messages: cached.messages.filter((item) => item.id !== reply[2]),
+    });
 }
 
 async function saveOfflineRequest(
   path: string,
-  method: "POST" | "PATCH",
+  method: "POST" | "PATCH" | "DELETE",
   body: Record<string, unknown>,
   id: string,
 ): Promise<Response> {
@@ -124,6 +165,11 @@ async function saveOfflineRequest(
     body,
   });
   window.dispatchEvent(new CustomEvent("offline-operation-queued", { detail: operation }));
+
+  if (method === "DELETE") {
+    await applyQueuedDeletion(currentUser.id, path);
+    return responseFromJson({ ok: true, queued: true }, 202);
+  }
 
   if (path === "/api/boards") {
     return responseFromJson({
@@ -331,10 +377,14 @@ export async function warmOfflineWorkspace(userId: string): Promise<void> {
 
 type PendingTarget = { operation: OfflineOperation; kind: "board" | "post" | "reply" | "profile"; boardId?: string; postId?: string };
 
-async function pendingTargetForPath(path: string): Promise<PendingTarget | null> {
+async function pendingTargetForPath(
+  path: string,
+  method: "PATCH" | "DELETE",
+): Promise<PendingTarget | null> {
   if (!currentUser || !isLocalCopyUnlocked(currentUser.id)) return null;
   const operations = await listOfflineOperations(currentUser.id);
   if (path === "/api/profile") {
+    if (method !== "PATCH") return null;
     const operation = operations.find((item) => item.url === path && item.method === "PATCH");
     return operation ? { operation, kind: "profile" } : null;
   }
@@ -449,13 +499,20 @@ export function installOfflineFetch(): void {
     if (method === "GET" && url.pathname === "/api/auth/me" && currentUser && localSessionActive)
       return responseFromJson({ user: currentUser });
 
+    if ((method === "PATCH" || method === "DELETE") && navigator.onLine === false) {
+      const target = await pendingTargetForPath(url.pathname, method as "PATCH" | "DELETE");
+      if (target) return method === "PATCH"
+        ? updatePendingTarget(target, body)
+        : removePendingTarget(target);
+    }
+
     const supported = supportedOperation(url.pathname, method, body);
     if (supported && navigator.onLine === false) {
       if (method === "PATCH") {
-        const target = await pendingTargetForPath(url.pathname);
+        const target = await pendingTargetForPath(url.pathname, "PATCH");
         if (target) return updatePendingTarget(target, body);
       }
-      return saveOfflineRequest(path, method as "POST" | "PATCH", body, supported.id);
+      return saveOfflineRequest(path, method as "POST" | "PATCH" | "DELETE", body, supported.id);
     }
 
     try {
@@ -467,12 +524,12 @@ export function installOfflineFetch(): void {
       return response;
     } catch (error) {
       if (method === "PATCH" || method === "DELETE") {
-        const target = await pendingTargetForPath(url.pathname);
+        const target = await pendingTargetForPath(url.pathname, method as "PATCH" | "DELETE");
         if (target) return method === "PATCH"
           ? updatePendingTarget(target, body)
           : removePendingTarget(target);
       }
-      if (supported) return saveOfflineRequest(path, method as "POST" | "PATCH", body, supported.id);
+      if (supported) return saveOfflineRequest(path, method as "POST" | "PATCH" | "DELETE", body, supported.id);
       throw error;
     }
   };

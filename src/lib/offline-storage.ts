@@ -21,7 +21,7 @@ export type OfflineOperation = {
   id: string;
   userId: string;
   url: string;
-  method: "POST" | "PATCH";
+  method: "POST" | "PATCH" | "DELETE";
   body: Record<string, unknown>;
   createdAt: number;
   status: "pending" | "failed";
