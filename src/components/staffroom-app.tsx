@@ -15,6 +15,7 @@ import { ThreadChat } from "@/components/thread-chat";
 import { Board, Post } from "@/lib/types";
 import {
   clearLocalCopy,
+  listOfflineOperations,
   listOfflineProfiles,
   type OfflineProfile,
 } from "@/lib/offline-storage";
@@ -84,6 +85,10 @@ type StaffroomAppProps = {
   };
 };
 
+function PendingSyncBadge() {
+  return <span className="status-pill offline-change-badge">Waiting to sync</span>;
+}
+
 export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
   const site = useSiteSettings(offline?.siteSettings, !offline);
   const [user, setUser] = useState<User | null>(null);
@@ -123,6 +128,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
   const [searchLoading, setSearchLoading] = useState(false);
   const [bookmarked, setBookmarked] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pendingOfflineIds, setPendingOfflineIds] = useState<string[]>([]);
   const knownNotificationIds = useRef(new Set<string>());
   const dismissedNotificationIds = useRef(new Set<string>());
   const notificationPreviewTimer = useRef<number>();
@@ -259,6 +265,18 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
     }, 4000);
     return () => window.clearInterval(poll);
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!offline || !user) return;
+    const refresh = () => {
+      void listOfflineOperations(user.id)
+        .then((operations) => setPendingOfflineIds(operations.map((operation) => operation.id)))
+        .catch(() => setPendingOfflineIds([]));
+    };
+    refresh();
+    window.addEventListener("offline-queue-change", refresh);
+    return () => window.removeEventListener("offline-queue-change", refresh);
+  }, [offline, user?.id]);
 
   useEffect(() => {
     if (!selectedBoardId || !boardSearch.trim()) {
@@ -655,6 +673,9 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
                       : "Preferences"}
             </div>
             <div className="top-actions">
+              {offline && pendingOfflineIds.length > 0 && (
+                <span className="status-pill offline-change-badge">{pendingOfflineIds.length} waiting to sync</span>
+              )}
               <div className="search-box top-search">
                 <Icon name="search" size={14} />
                 <input
@@ -760,6 +781,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
             <BoardDirectory
               boards={visibleBoards}
               selectedBoardId={selectedBoardId}
+              pendingIds={pendingOfflineIds}
               openBoard={openBoard}
               onNewBoard={() => setShowBoardComposer(true)}
             />
@@ -781,6 +803,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
               highlightPostId={highlightPostId}
               onNewPost={() => setShowComposer(true)}
               onSettings={() => setShowBoardSettings(true)}
+              pendingIds={pendingOfflineIds}
             />
           )}
           {view === "boards" && !selectedBoard && boards.length === 0 && (
@@ -1795,11 +1818,13 @@ function BoardRow({ board, onClick }: { board: Board; onClick: () => void }) {
 function BoardDirectory({
   boards,
   selectedBoardId,
+  pendingIds,
   openBoard,
   onNewBoard,
 }: {
   boards: Board[];
   selectedBoardId: string;
+  pendingIds: string[];
   openBoard: (id: string) => void;
   onNewBoard: () => void;
 }) {
@@ -1837,6 +1862,7 @@ function BoardDirectory({
                 {board.subscribers} members ·{" "}
                 {board.subscribed ? "Subscribed" : "Not subscribed"}
               </em>
+              {pendingIds.includes(board.id) && <PendingSyncBadge />}
             </span>
             {board.unread > 0 && (
               <span className="unread-count">{board.unread} new</span>
@@ -1869,6 +1895,7 @@ function BoardView({
   onNewPost,
   highlightPostId,
   onSettings,
+  pendingIds,
 }: {
   user: User;
   board: Board;
@@ -1883,6 +1910,7 @@ function BoardView({
   onNewPost: () => void;
   highlightPostId: string;
   onSettings: () => void;
+  pendingIds: string[];
 }) {
   useEffect(() => {
     if (!highlightPostId || !posts.some((post) => post.id === highlightPostId))
@@ -1973,6 +2001,7 @@ function BoardView({
               canManage={user.role === "admin" || post.authorId === user.id}
               onBookmark={() => onBookmark(post.id)}
               onDelete={() => onDelete(post)}
+              pendingSync={pendingIds.includes(post.id)}
             />
           ))}
           {posts.length === 0 && (
@@ -2016,6 +2045,7 @@ function PostCard({
   bookmarked,
   canManage,
   highlighted,
+  pendingSync,
   onBookmark,
   onDelete,
 }: {
@@ -2026,6 +2056,7 @@ function PostCard({
   onBookmark: () => void;
   onDelete: () => void;
   highlighted: boolean;
+  pendingSync: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -2088,6 +2119,7 @@ function PostCard({
               {post.published} at {post.time}
             </span>
           </span>
+          {pendingSync && <PendingSyncBadge />}
         </div>
         <h2 className="post-title">{post.title}</h2>
         {post.contentHtml ? (
