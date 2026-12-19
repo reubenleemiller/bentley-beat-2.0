@@ -1,4 +1,4 @@
-const CACHE_VERSION = "staffroom-shell-v2";
+const CACHE_VERSION = "staffroom-shell-v3";
 const OFFLINE_URL = "/offline";
 const CACHE_URLS = [
   OFFLINE_URL,

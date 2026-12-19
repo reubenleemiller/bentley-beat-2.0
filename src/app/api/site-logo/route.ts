@@ -14,15 +14,25 @@ export async function GET(request: Request) {
     const match = settings.logoUrl.match(/^\/api\/uploads\/([a-f\d]{24})$/i);
     const icon = new URL(request.url).searchParams.get('icon') === '1';
     if (icon && settings.logoUrl) {
-      const sourceUrl = new URL(
-        match ? '/api/site-logo' : settings.logoUrl,
-        request.url,
-      );
-      const source = await fetch(sourceUrl, { cache: 'no-store' });
-      const contentType = source.headers.get('content-type') || '';
-      if (!source.ok || !contentType.startsWith('image/'))
-        return NextResponse.json({ error: 'Site logo not found.' }, { status: 404 });
-      const image = `data:${contentType};base64,${Buffer.from(await source.arrayBuffer()).toString('base64')}`;
+      let contentType = '';
+      let bytes: Buffer;
+      if (match) {
+        const attachment = await (await collection<any>('attachments')).findOne({ id: match[1] });
+        if (!attachment || !attachment.contentType.startsWith('image/'))
+          return NextResponse.json({ error: 'Site logo not found.' }, { status: 404 });
+        contentType = attachment.contentType;
+        const stream = (await attachmentBucket()).openDownloadStream(new ObjectId(match[1]));
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+        bytes = Buffer.concat(chunks);
+      } else {
+        const source = await fetch(new URL(settings.logoUrl, request.url), { cache: 'no-store' });
+        contentType = source.headers.get('content-type') || '';
+        if (!source.ok || !contentType.startsWith('image/'))
+          return NextResponse.json({ error: 'Site logo not found.' }, { status: 404 });
+        bytes = Buffer.from(await source.arrayBuffer());
+      }
+      const image = `data:${contentType};base64,${bytes.toString('base64')}`;
       const response = new ImageResponse(
         React.createElement(
           'div',
@@ -44,7 +54,7 @@ export async function GET(request: Request) {
         ),
         { height: 512, width: 512 },
       );
-      response.headers.set('Cache-Control', 'public, max-age=300');
+      response.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
       return response;
     }
     if (!match) return NextResponse.json({ error: 'Site logo is not a stored upload.' }, { status: 404 });

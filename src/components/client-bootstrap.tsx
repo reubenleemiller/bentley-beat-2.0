@@ -6,6 +6,7 @@ import {
   currentOfflineUser,
   installOfflineFetch,
   syncOfflineChanges,
+  warmOfflineWorkspace,
 } from "@/lib/offline-runtime";
 import {
   unlockLocalCopy,
@@ -21,7 +22,9 @@ export function ClientBootstrap() {
   useLayoutEffect(() => {
     installOfflineFetch();
     if ("serviceWorker" in navigator) {
-      void navigator.serviceWorker.register("/sw.js").catch((error) => {
+      void navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((registration) => {
+        void registration.update();
+      }).catch((error) => {
         console.error("Unable to register the offline app shell.", error);
       });
     }
@@ -33,6 +36,7 @@ export function ClientBootstrap() {
     const onUnlocked = (event: Event) => {
       const userId = (event as CustomEvent<{ userId: string }>).detail.userId;
       void cachePendingResponses(userId);
+      void warmOfflineWorkspace(userId);
       void syncOfflineChanges(userId);
     };
     const onSignInRequired = () => setSyncMessage("Sign in to sync your saved offline changes.");
@@ -41,6 +45,7 @@ export function ClientBootstrap() {
       setSyncMessage(operation?.lastError || "An offline change needs your attention.");
     };
     const onOnline = () => {
+      void navigator.serviceWorker?.getRegistration().then((registration) => registration?.update());
       const user = currentOfflineUser();
       if (user) void syncOfflineChanges(user.id);
     };

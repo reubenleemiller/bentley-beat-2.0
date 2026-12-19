@@ -14,12 +14,14 @@ export const viewport: Viewport = {
 export async function generateMetadata(): Promise<Metadata> {
   let name = process.env.NEXT_PUBLIC_SITE_NAME || 'Staffroom';
   let logoUrl = process.env.NEXT_PUBLIC_SITE_LOGO_URL || '';
+  let logoVersion = '0';
   try {
     const settings = await getSiteSettings();
     name = settings.name;
     logoUrl = settings.logoUrl;
+    logoVersion = settings.updatedAt ? new Date(settings.updatedAt).getTime().toString() : logoVersion;
   } catch { /* Use the environment fallback when the database is unavailable. */ }
-  const appIcon = logoUrl ? '/api/site-logo?icon=1' : '';
+  const appIcon = logoUrl ? `/api/site-logo?icon=1&v=${encodeURIComponent(logoVersion)}` : '';
   return {
     title: `${name} | School communication, made simple`,
     description: 'A calm, focused home for school staff communication.',

@@ -1,7 +1,7 @@
 import { collection } from './db';
 import { sanitizeHtml } from './sanitize';
 
-export type SiteSettingsRecord = { name: string; logoUrl: string; bannerHtml: string; theme: 'mint' | 'ocean' | 'sunset' | 'lavender' | 'custom'; colors: { ink: string; muted: string; paper: string; surface: string; navy: string; teal: string; coral: string; gold: string } };
+export type SiteSettingsRecord = { name: string; logoUrl: string; bannerHtml: string; theme: 'mint' | 'ocean' | 'sunset' | 'lavender' | 'custom'; colors: { ink: string; muted: string; paper: string; surface: string; navy: string; teal: string; coral: string; gold: string }; updatedAt?: Date };
 
 export const envSiteSettings = (): SiteSettingsRecord => ({
   name: process.env.NEXT_PUBLIC_SITE_NAME || 'Staffroom',
@@ -14,5 +14,5 @@ export const envSiteSettings = (): SiteSettingsRecord => ({
 export async function getSiteSettings() {
   const defaults = envSiteSettings();
   const saved = await (await collection<any>('siteSettings')).findOne({ id: 'global' });
-  return { ...defaults, ...(saved ? { name: saved.name, logoUrl: saved.logoUrl, bannerHtml: saved.bannerHtml, theme: saved.theme || defaults.theme, colors: { ...defaults.colors, ...(saved.colors || {}) } } : {}) };
+  return { ...defaults, ...(saved ? { name: saved.name, logoUrl: saved.logoUrl, bannerHtml: saved.bannerHtml, theme: saved.theme || defaults.theme, colors: { ...defaults.colors, ...(saved.colors || {}) }, updatedAt: saved.updatedAt } : {}) };
 }

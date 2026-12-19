@@ -202,6 +202,45 @@ export async function cachePendingResponses(userId: string): Promise<void> {
   await Promise.all(waiting.map((item) => saveCachedResponse(userId, item.url, item.value)));
 }
 
+export async function warmOfflineWorkspace(userId: string): Promise<void> {
+  if (!originalFetch || !currentUser || currentUser.id !== userId || !isLocalCopyUnlocked(userId)) return;
+  try {
+    const boardsResponse = await originalFetch("/api/boards", { credentials: "include", cache: "no-store" });
+    if (!boardsResponse.ok) return;
+    const boards = await boardsResponse.json();
+    await saveCachedResponse(userId, "/api/boards", boards);
+    await Promise.all([
+      "/api/school-years",
+      "/api/announcements",
+      "/api/bookmarks",
+      "/api/notifications",
+    ].map(async (url) => {
+      const response = await originalFetch!(url, { credentials: "include", cache: "no-store" });
+      if (response.ok) await saveCachedResponse(userId, url, await response.json());
+    }));
+    const boardIds: string[] = ((boards as { boards?: Array<{ id?: string }> }).boards || [])
+      .map((board) => board.id)
+      .filter((id): id is string => typeof id === "string");
+    const postResponses = await Promise.all(boardIds.map(async (boardId) => {
+      const url = `/api/boards/${boardId}/posts`;
+      const response = await originalFetch!(url, { credentials: "include", cache: "no-store" });
+      if (!response.ok) return { posts: [] as Array<{ id?: string }> };
+      const value = await response.json();
+      await saveCachedResponse(userId, url, value);
+      return value as { posts?: Array<{ id?: string }> };
+    }));
+    const postIds = postResponses.flatMap((value) => value.posts || []).map((post) => post.id).filter((id: unknown): id is string => typeof id === "string");
+    await Promise.all(postIds.map(async (postId) => {
+      const url = `/api/posts/${postId}/chat`;
+      const response = await originalFetch!(url, { credentials: "include", cache: "no-store" });
+      if (response.ok) await saveCachedResponse(userId, url, await response.json());
+    }));
+  } catch {
+    // A partially warmed encrypted cache is still useful; the next signed-in
+    // request or unlock event will attempt the remaining responses again.
+  }
+}
+
 async function signedInUserId(): Promise<string | null> {
   if (!originalFetch) return null;
   const response = await originalFetch("/api/auth/me", {
