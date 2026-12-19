@@ -173,6 +173,11 @@ async function saveOfflineRequest(
     body,
   });
   window.dispatchEvent(new CustomEvent("offline-operation-queued", { detail: operation }));
+  const cachedIdentity = await readCachedResponse<{ user?: CachedUser }>(
+    currentUser.id,
+    "/api/offline-profile",
+  );
+  const localAvatarUrl = cachedIdentity?.user?.avatarUrl || currentUser.avatarUrl || "";
 
   if (method === "DELETE") {
     await applyQueuedDeletion(currentUser.id, path);
@@ -180,54 +185,86 @@ async function saveOfflineRequest(
   }
 
   if (path === "/api/boards") {
+    const board = {
+      ...body,
+      id,
+      ownerId: currentUser.id,
+      owner: currentUser.name,
+      initials: currentUser.name.slice(0, 2).toUpperCase(),
+      subscribers: 1,
+      unread: 0,
+      archived: false,
+      locked: false,
+    };
+    const cached = await readCachedResponse<{ boards?: Array<Record<string, unknown>> }>(currentUser.id, path);
+    await saveCachedResponse(currentUser.id, path, {
+      ...(cached || {}),
+      boards: [board, ...(cached?.boards || []).filter((item) => item.id !== id)],
+    });
     return responseFromJson({
       queued: true,
-      board: {
-        ...body,
-        id,
-        ownerId: currentUser.id,
-        owner: currentUser.name,
-        initials: currentUser.name.slice(0, 2).toUpperCase(),
-        subscribers: 1,
-        unread: 0,
-        archived: false,
-        locked: false,
-      },
+      board,
     }, 202);
   }
   if (path.endsWith("/posts")) {
     const boardId = path.split("/")[3];
+    const post = {
+      ...body,
+      id,
+      boardId,
+      authorId: currentUser.id,
+      authorName: currentUser.name,
+      authorAvatarUrl: localAvatarUrl,
+      searchText: String(body.contentHtml || "").replace(/<[^>]*>/g, " ").trim(),
+      replyCount: 0,
+      createdAt: new Date().toISOString(),
+      publishedAt: body.status === "published" ? new Date().toISOString() : null,
+    };
+    const cached = await readCachedResponse<{ posts?: Array<Record<string, unknown>> }>(currentUser.id, path);
+    await saveCachedResponse(currentUser.id, path, {
+      ...(cached || {}),
+      posts: [post, ...(cached?.posts || []).filter((item) => item.id !== id)],
+    });
     return responseFromJson({
       queued: true,
-      post: {
-        ...body,
-        id,
-        boardId,
-        authorId: currentUser.id,
-        authorName: currentUser.name,
-        searchText: String(body.contentHtml || "").replace(/<[^>]*>/g, " ").trim(),
-        replyCount: 0,
-        createdAt: new Date().toISOString(),
-        publishedAt: body.status === "published" ? new Date().toISOString() : null,
-      },
+      post,
     }, 202);
   }
   if (path.endsWith("/chat")) {
+    const message = {
+      id,
+      postId: path.split("/")[3],
+      authorId: currentUser.id,
+      authorName: currentUser.name,
+      authorAvatarUrl: localAvatarUrl,
+      body: body.body,
+      createdAt: new Date().toISOString(),
+    };
+    const cached = await readCachedResponse<{ messages?: Array<Record<string, unknown>> }>(currentUser.id, path);
+    await saveCachedResponse(currentUser.id, path, {
+      ...(cached || {}),
+      messages: [...(cached?.messages || []).filter((item) => item.id !== id), message],
+    });
     return responseFromJson({
       queued: true,
-      message: {
-        id,
-        postId: path.split("/")[3],
-        authorId: currentUser.id,
-        authorName: currentUser.name,
-        body: body.body,
-        createdAt: new Date().toISOString(),
-      },
+      message,
     }, 202);
   }
+  const firstName = typeof body.firstName === "string" ? body.firstName : currentUser.firstName || "";
+  const lastName = typeof body.lastName === "string" ? body.lastName : currentUser.lastName || "";
+  const nextUser = {
+    ...currentUser,
+    ...body,
+    firstName,
+    lastName,
+    name: `${firstName} ${lastName}`.trim() || currentUser.name,
+  };
+  currentUser = nextUser;
+  await saveCachedResponse(nextUser.id, "/api/offline-profile", { user: nextUser });
+  await updateOfflineIdentity({ userId: nextUser.id, email: nextUser.email, name: nextUser.name });
   return responseFromJson({
     queued: true,
-    user: { ...currentUser, ...body, name: `${body.firstName} ${body.lastName}` },
+    user: nextUser,
   }, 202);
 }
 
