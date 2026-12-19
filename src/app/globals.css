@@ -4228,6 +4228,9 @@ select.form-input {
 .offline-sync-modal .modal {
   width: min(440px, calc(100vw - 32px));
 }
+.offline-sync-modal {
+  background: rgba(251, 252, 250, 0.82);
+}
 .offline-download-circle,
 .offline-sync-circle {
   position: relative;

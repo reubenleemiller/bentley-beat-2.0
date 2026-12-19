@@ -11,7 +11,6 @@ import {
 import {
   syncOfflineChanges,
   warmOfflineWorkspace,
-  type OfflineSyncProgress,
 } from "@/lib/offline-runtime";
 
 type Props = { profile: { id: string; email: string; name: string } };
@@ -151,13 +150,13 @@ export function OfflineProfileSettings({ profile }: Props) {
     setError("");
     setMessage("");
     setSyncProgress(0);
-    const startedAt = Date.now();
     try {
-      const result = await syncOfflineChanges(profile.id, (progress: OfflineSyncProgress) => {
-        setSyncProgress(progress.total
-          ? Math.round((progress.completed / progress.total) * 100)
-          : progress.state === "complete" ? 100 : 0);
-      });
+      const sync = syncOfflineChanges(profile.id);
+      for (let progress = 1; progress <= 100; progress += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 10));
+        setSyncProgress(progress);
+      }
+      const result = await sync;
       if (result.state === "complete") {
         setSyncProgress(100);
         setMessage(result.total
@@ -175,9 +174,6 @@ export function OfflineProfileSettings({ profile }: Props) {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to start offline sync.");
     } finally {
-      const remaining = 300 - (Date.now() - startedAt);
-      if (remaining > 0)
-        await new Promise((resolve) => window.setTimeout(resolve, remaining));
       setSyncProgress(null);
       setBusy(false);
     }
@@ -345,7 +341,7 @@ export function OfflineProfileSettings({ profile }: Props) {
         <section className="modal" role="dialog" aria-modal="true" aria-labelledby="offline-sync-title">
           <div className="modal-header"><div><h2 id="offline-sync-title">Syncing your workspace</h2></div></div>
           <div className="modal-body">
-            <div className="offline-sync-circle" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={syncProgress}>
+            <div className="offline-download-circle" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={syncProgress}>
               <svg viewBox="0 0 120 120" aria-hidden="true">
                 <circle className="offline-download-circle-track" cx="60" cy="60" r="52" />
                 <circle className="offline-download-circle-value" cx="60" cy="60" r="52" style={{ strokeDashoffset: 327 - (327 * syncProgress) / 100 }} />
