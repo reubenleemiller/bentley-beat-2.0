@@ -120,6 +120,19 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requireUser();
+    const operationId = request.headers.get("idempotency-key");
+    if (operationId && !z.string().uuid().safeParse(operationId).success)
+      return NextResponse.json({ error: "Invalid idempotency key." }, { status: 400 });
+    const boards = await collection<any>("boards");
+    if (operationId) {
+      const existing =
+        (await boards.findOne({ _id: operationId })) ||
+        (await boards.findOne({ id: operationId }));
+      if (existing)
+        return existing.ownerId === user.id
+          ? NextResponse.json({ board: existing }, { status: 200 })
+          : NextResponse.json({ error: "Unable to create board." }, { status: 409 });
+    }
     const input = boardSchema.parse(await request.json());
     const description = sanitizeHtml(input.description);
     if (plainText(description).length < 2)
@@ -144,7 +157,8 @@ export async function POST(request: Request) {
     }
     const now = new Date();
     const board = {
-      id: crypto.randomUUID(),
+      ...(operationId ? { _id: operationId } : {}),
+      id: operationId || crypto.randomUUID(),
       ...input,
       description,
       originalCreatorId: user.id,
@@ -154,7 +168,7 @@ export async function POST(request: Request) {
       createdAt: now,
       updatedAt: now,
     };
-    await (await collection("boards")).insertOne(board);
+    await boards.insertOne(board);
     return NextResponse.json({ board }, { status: 201 });
   } catch (error) {
     return NextResponse.json(

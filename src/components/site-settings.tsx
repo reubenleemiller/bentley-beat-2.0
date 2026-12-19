@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { Icon } from './icons';
 
 export type SiteTheme = 'mint' | 'ocean' | 'sunset' | 'lavender' | 'custom';
@@ -22,10 +22,13 @@ export function applySiteSettings(settings: SiteSettings) {
   if (settings.theme === 'custom') Object.entries(settings.colors).forEach(([name, value]) => document.documentElement.style.setProperty(`--${name}`, value));
 }
 
-export function useSiteSettings() {
-  const [settings, setSettings] = useState<SiteSettings>(defaultSiteSettings);
-  useEffect(() => { applySiteSettings(settings); }, [settings]);
-  useEffect(() => { void fetch('/api/site-settings', { cache: 'no-store' }).then((response) => response.ok ? response.json() : null).then((data) => { if (data?.settings) setSettings({ ...defaultSiteSettings, ...data.settings, colors: { ...defaultSiteSettings.colors, ...(data.settings.colors || {}) } }); }).catch(() => undefined); }, []);
+export function useSiteSettings(initialSettings: SiteSettings = defaultSiteSettings, loadRemote = true) {
+  const [settings, setSettings] = useState<SiteSettings>(initialSettings);
+  useLayoutEffect(() => { applySiteSettings(settings); }, [settings]);
+  useEffect(() => {
+    if (!loadRemote) return;
+    void fetch('/api/site-settings', { cache: 'no-store' }).then((response) => response.ok ? response.json() : null).then((data) => { if (data?.settings) setSettings({ ...defaultSiteSettings, ...data.settings, colors: { ...defaultSiteSettings.colors, ...(data.settings.colors || {}) } }); }).catch(() => undefined);
+  }, [loadRemote]);
   return settings;
 }
 

@@ -11,6 +11,7 @@ Staffroom is a Next.js App Router application designed for Netlify deployment.
 - **Resend** is isolated in `src/lib/email.ts`; notifications are first recorded in MongoDB, then marked delivered or queued/failed. This makes provider failures observable and retries idempotent.
 - **Netlify Scheduled Functions** run hourly and group daily subscriptions into one digest per user and period key. A unique `(userId, periodKey)` index prevents duplicate sends when a job is retried.
 - **MongoDB GridFS uploads** keep attachments in the same Atlas database, avoiding a second paid storage service or credential. The upload route validates file type and size, stores metadata, and exposes authenticated download/delete routes; no local filesystem is used.
+- **Offline workspace** stores only PIN-encrypted local data in IndexedDB. `/offline` is a public app-shell route so a retained local copy can be unlocked after sign-out; it does not grant API access. Pending changes sync only after the same account signs in again, and no password or long-lived refresh credential is stored on the device.
 
 ## Local setup
 
@@ -27,6 +28,7 @@ Staffroom is a Next.js App Router application designed for Netlify deployment.
 - Set all `.env.example` values in Netlify, including `CRON_SECRET`.
 - Confirm the Netlify Scheduled Function is running and review `digestDeliveries` for delivery status.
 - Add the school’s email domain to `ALLOWED_EMAIL_DOMAINS` or use an invitation-only onboarding flow.
+- Manually validate PWA installation and the PIN-protected offline flow on supported iOS devices before release, including sign-out retention, same-account sync, and locked/deleted-board write rejection.
 
 ## Important security notes
 
