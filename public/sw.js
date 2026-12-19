@@ -1,7 +1,7 @@
-const CACHE_VERSION = "staffroom-shell-v1";
+const CACHE_VERSION = "staffroom-shell-v2";
 const OFFLINE_URL = "/offline";
 const CACHE_URLS = [
-  "/offline.html",
+  OFFLINE_URL,
   "/manifest.webmanifest",
   "/icons/staffroom-180.png",
   "/icons/staffroom-192.png",
@@ -9,10 +9,25 @@ const CACHE_URLS = [
   "/icons/staffroom-maskable-512.png",
 ];
 
+async function cacheOfflinePageAssets(cache) {
+  const offlinePage = await cache.match(OFFLINE_URL);
+  if (!offlinePage) return;
+  const html = await offlinePage.text();
+  const assetUrls = [...new Set(
+    [...html.matchAll(/(?:src|href)=["'](\/_next\/static\/[^"']+)["']/g)]
+      .map((match) => match[1]),
+  )];
+  await Promise.all(assetUrls.map(async (assetUrl) => {
+    const response = await fetch(assetUrl);
+    if (response.ok) await cache.put(assetUrl, response);
+  }));
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_VERSION).then(async (cache) => {
       await cache.addAll(CACHE_URLS);
+      await cacheOfflinePageAssets(cache);
     })
       .then(() => self.skipWaiting()),
   );
@@ -43,7 +58,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request).catch(async () => {
         const cached = await caches.match(OFFLINE_URL);
-        return cached || await caches.match("/offline.html") || Response.error();
+        return cached || Response.error();
       }),
     );
     return;

@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { collection } from "@/lib/db";
-import { canPublish } from "@/lib/permissions";
 import { plainText, sanitizeHtml } from "@/lib/sanitize";
 import { queueImmediateNotifications } from "@/lib/notifications";
 import { z } from "zod";
@@ -91,20 +90,9 @@ export async function POST(
     ).findOne({ id: context.params.boardId, deletedAt: { $exists: false } });
     if (!board)
       return NextResponse.json({ error: "Board not found." }, { status: 404 });
-    const year =
-      board.schoolYearId && board.schoolYearId !== "current"
-        ? await (
-            await collection<any>("schoolYears")
-          ).findOne({ id: board.schoolYearId })
-        : null;
-    if (
-      !canPublish(
-        { ...board, archived: Boolean(board.archived || year?.archived) },
-        user,
-      )
-    )
+    if (board.locked)
       return NextResponse.json(
-        { error: "This board is archived or locked." },
+        { error: "This board is locked." },
         { status: 403 },
       );
     const now = new Date();

@@ -17,12 +17,25 @@ export async function GET(
       await collection<any>("posts")
     ).findOne(
       { id: params.postId, deletedAt: { $exists: false }, status: "published" },
-      { projection: { id: 1, authorId: 1 } },
+      { projection: { id: 1, authorId: 1, boardId: 1 } },
     );
     if (!post)
       return NextResponse.json(
         { error: "Message board post not found." },
         { status: 404 },
+      );
+    const board = await (
+      await collection<any>("boards")
+    ).findOne({ id: post.boardId, deletedAt: { $exists: false } });
+    if (!board)
+      return NextResponse.json(
+        { error: "Message board not found." },
+        { status: 404 },
+      );
+    if (board.locked)
+      return NextResponse.json(
+        { error: "This board is locked." },
+        { status: 403 },
       );
     const [messages, typing, subscription] = await Promise.all([
       (await collection<any>("chatMessages"))
@@ -72,6 +85,30 @@ export async function POST(
   try {
     const user = await requireUser();
     const body = await request.json();
+    const posts = await collection<any>("posts");
+    const post = await posts.findOne({
+      id: params.postId,
+      deletedAt: { $exists: false },
+      status: "published",
+    });
+    if (!post)
+      return NextResponse.json(
+        { error: "Message board post not found." },
+        { status: 404 },
+      );
+    const board = await (
+      await collection<any>("boards")
+    ).findOne({ id: post.boardId, deletedAt: { $exists: false } });
+    if (!board)
+      return NextResponse.json(
+        { error: "Message board not found." },
+        { status: 404 },
+      );
+    if (board.locked)
+      return NextResponse.json(
+        { error: "This board is locked." },
+        { status: 403 },
+      );
     if ("typing" in body) {
       const { typing } = typingSchema.parse(body);
       const indicators = await collection<any>("typingIndicators");
@@ -105,17 +142,6 @@ export async function POST(
           ? NextResponse.json({ message: existing }, { status: 200 })
           : NextResponse.json({ error: "Unable to send message." }, { status: 409 });
     }
-    const posts = await collection<any>("posts");
-    const post = await posts.findOne({
-      id: params.postId,
-      deletedAt: { $exists: false },
-      status: "published",
-    });
-    if (!post)
-      return NextResponse.json(
-        { error: "Message board post not found." },
-        { status: 404 },
-      );
     const now = new Date();
     // Existing posts predate thread subscriptions. Ensure their author gets the
     // same default opt-in as authors of new posts, without overriding an opt-out.

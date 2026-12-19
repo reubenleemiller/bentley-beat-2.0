@@ -10,8 +10,6 @@ export type OfflineProfile = {
   email: string;
   name: string;
   enabled: boolean;
-  backgroundSync: boolean;
-  reminderToken?: string;
   pendingCount: number;
   salt: string;
   verifier: Ciphertext;
@@ -35,6 +33,15 @@ type StoredRecord = Ciphertext & {
   kind: "cache" | "operation";
   updatedAt: number;
 };
+
+function secureCrypto(): Crypto {
+  const browserCrypto = globalThis.crypto;
+  if (!globalThis.isSecureContext || !browserCrypto?.subtle)
+    throw new Error(
+      "Encrypted local copies require a secure HTTPS connection. Use a Netlify deploy or configure HTTPS for Netlify Dev.",
+    );
+  return browserCrypto;
+}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -79,8 +86,9 @@ function arrayBuffer(value: Uint8Array): ArrayBuffer {
 }
 
 async function deriveKey(pin: string, salt: Uint8Array): Promise<CryptoKey> {
-  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey(
+  const browserCrypto = secureCrypto();
+  const material = await browserCrypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveKey"]);
+  return browserCrypto.subtle.deriveKey(
     { name: "PBKDF2", hash: "SHA-256", salt: arrayBuffer(salt), iterations: ITERATIONS },
     material,
     { name: "AES-GCM", length: 256 },
@@ -90,13 +98,14 @@ async function deriveKey(pin: string, salt: Uint8Array): Promise<CryptoKey> {
 }
 
 async function encrypt(value: unknown, key: CryptoKey): Promise<Ciphertext> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv: arrayBuffer(iv) }, key, new TextEncoder().encode(JSON.stringify(value)));
+  const browserCrypto = secureCrypto();
+  const iv = browserCrypto.getRandomValues(new Uint8Array(12));
+  const data = await browserCrypto.subtle.encrypt({ name: "AES-GCM", iv: arrayBuffer(iv) }, key, new TextEncoder().encode(JSON.stringify(value)));
   return { iv: encode(iv), data: encode(new Uint8Array(data)) };
 }
 
 async function decrypt<T>(cipher: Ciphertext, key: CryptoKey): Promise<T> {
-  const data = await crypto.subtle.decrypt(
+  const data = await secureCrypto().subtle.decrypt(
     { name: "AES-GCM", iv: arrayBuffer(decode(cipher.iv)) },
     key,
     arrayBuffer(decode(cipher.data)),
@@ -144,15 +153,13 @@ export async function listOfflineProfiles(): Promise<OfflineProfile[]> {
 export async function enableLocalCopy(input: { userId: string; email: string; name: string; pin: string }): Promise<void> {
   if (!/^\d{8}$/.test(input.pin)) throw new Error("Use an 8-digit PIN.");
   const previous = await profile(input.userId);
-  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const salt = secureCrypto().getRandomValues(new Uint8Array(16));
   const key = await deriveKey(input.pin, salt);
   await saveProfile({
     userId: input.userId,
     email: input.email,
     name: input.name,
     enabled: true,
-    backgroundSync: previous?.backgroundSync || false,
-    reminderToken: previous?.reminderToken,
     pendingCount: previous?.pendingCount || 0,
     salt: encode(salt),
     verifier: await encrypt("staffroom-offline-v1", key),
@@ -182,7 +189,7 @@ export async function changeLocalPin(userId: string, oldPin: string, newPin: str
     record,
     value: await decrypt<unknown>(record, oldKey),
   })));
-  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const salt = secureCrypto().getRandomValues(new Uint8Array(16));
   const newKey = await deriveKey(newPin, salt);
   const updatedProfile = {
     ...saved,
@@ -206,11 +213,6 @@ export async function changeLocalPin(userId: string, oldPin: string, newPin: str
 export async function updateOfflineIdentity(input: { userId: string; email: string; name: string }): Promise<void> {
   const saved = await profile(input.userId);
   if (saved) await saveProfile({ ...saved, email: input.email, name: input.name });
-}
-
-export async function setBackgroundSyncPreference(userId: string, enabled: boolean, reminderToken?: string): Promise<void> {
-  const saved = await profile(userId);
-  if (saved) await saveProfile({ ...saved, backgroundSync: enabled, reminderToken: reminderToken ?? saved.reminderToken });
 }
 
 export async function saveCachedResponse(userId: string, url: string, value: unknown): Promise<void> {

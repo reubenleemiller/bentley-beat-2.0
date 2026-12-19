@@ -55,6 +55,17 @@ textarea,
 select {
   font: inherit;
 }
+/* iOS enlarges the viewport whenever an editable control is smaller than 16px. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+  textarea,
+  select,
+  .editor-content,
+  .editor-content .ProseMirror,
+  .editor-content [contenteditable="true"] {
+    font-size: 16px !important;
+  }
+}
 button {
   cursor: pointer;
 }
@@ -1399,7 +1410,7 @@ button {
 .post-title {
   color: var(--navy);
   margin: 12px 0 7px;
-  font-size: 16px;
+  font-size: 13px;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
@@ -1709,7 +1720,7 @@ button {
   padding: 16px;
   outline: 0 !important;
   color: #56696d;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.7;
 }
 .editor-content:focus,
@@ -4205,6 +4216,48 @@ select.form-input {
 }
 .offline-settings .offline-settings-note {
   font-size: 11px;
+}
+.offline-workspace-notice {
+  margin: 14px 30px 0;
+}
+.offline-change-badge {
+  width: fit-content;
+  margin-top: 8px;
+}
+.offline-change-badge.failed {
+  color: #9a4938;
+  background: #fff0eb;
+}
+.offline-change-badge.failed:before {
+  background: #d56d52;
+}
+.offline-thread {
+  margin-top: 15px;
+  padding-top: 14px;
+  border-top: 1px solid #eff2f1;
+}
+.offline-thread .thread-message {
+  display: grid;
+  gap: 3px;
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.offline-thread .thread-message strong {
+  color: var(--navy);
+  font-size: 11px;
+}
+.offline-admin-summary .panel,
+.offline-admin-list {
+  padding: 20px;
+}
+.offline-admin-summary h2 {
+  margin: 6px 0;
+  color: var(--navy);
+}
+.offline-admin-list .detail-line small {
+  display: block;
+  margin-top: 3px;
 }
 .profile-heading {
   display: flex;

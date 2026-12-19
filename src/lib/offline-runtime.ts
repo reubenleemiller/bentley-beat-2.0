@@ -11,7 +11,6 @@ import {
   updateOfflineOperation,
   updateOfflineIdentity,
   type OfflineOperation,
-  type OfflineProfile,
 } from "@/lib/offline-storage";
 
 type CachedUser = {
@@ -274,8 +273,6 @@ export async function syncOfflineChanges(userId: string): Promise<void> {
   ) return;
   syncing = true;
   try {
-    const profiles = await listOfflineProfiles();
-    const profile: OfflineProfile | undefined = profiles.find((item) => item.userId === userId);
     const operations = await listOfflineOperations(userId);
     let activeUserId: string | null;
     try {
@@ -308,13 +305,6 @@ export async function syncOfflineChanges(userId: string): Promise<void> {
         break;
       }
       if (response.status === 401 || response.redirected) {
-        if (profile?.reminderToken) {
-          await originalFetch("/api/auth/offline-reminder", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ token: profile.reminderToken }),
-          });
-        }
         window.dispatchEvent(new CustomEvent("offline-sign-in-required", { detail: { userId } }));
         break;
       }

@@ -7,11 +7,13 @@ import {
   enableLocalCopy,
   listOfflineProfiles,
 } from "@/lib/offline-storage";
+import { syncOfflineChanges } from "@/lib/offline-runtime";
 
 type Props = { profile: { id: string; email: string; name: string } };
 
 export function OfflineProfileSettings({ profile }: Props) {
   const [enabled, setEnabled] = useState(false);
+  const [settingUp, setSettingUp] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -27,6 +29,7 @@ export function OfflineProfileSettings({ profile }: Props) {
       void listOfflineProfiles().then((profiles) => {
         const local = profiles.find((item) => item.userId === profile.id);
         setEnabled(Boolean(local));
+        if (local) setSettingUp(false);
         setPendingCount(local?.pendingCount || 0);
       }).catch((caught) => {
         setError(caught instanceof Error ? caught.message : "Unable to read local-copy settings.");
@@ -54,6 +57,7 @@ export function OfflineProfileSettings({ profile }: Props) {
         pin,
       });
       setEnabled(true);
+      setSettingUp(false);
       setPin("");
       setConfirmPin("");
       setMessage("Encrypted local copy enabled on this device.");
@@ -107,6 +111,20 @@ export function OfflineProfileSettings({ profile }: Props) {
     }
   }
 
+  async function syncNow() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await syncOfflineChanges(profile.id);
+      setMessage("Sync attempted. Any remaining changes will sync after the same account is signed in and online.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to start offline sync.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="offline-settings panel">
       <p className="eyebrow">On this device</p>
@@ -114,16 +132,28 @@ export function OfflineProfileSettings({ profile }: Props) {
       <p>Keep an encrypted local copy of workspace data and changes. You’ll need an 8-digit PIN to unlock it while offline.</p>
       <label className="offline-toggle">
         <input
-          checked={enabled}
+          checked={enabled || settingUp}
           disabled={busy}
           onChange={(event) => {
-            if (!event.target.checked) void disable();
+            if (event.target.checked) {
+              setSettingUp(true);
+              setError("");
+              return;
+            }
+            if (enabled) {
+              void disable();
+              return;
+            }
+            setSettingUp(false);
+            setPin("");
+            setConfirmPin("");
+            setError("");
           }}
           type="checkbox"
         />
         <span>Keep a local copy on this device</span>
       </label>
-      {!enabled ? (
+      {!enabled && settingUp ? (
         <form className="offline-pin-form" onSubmit={(event) => void enable(event)}>
           <label className="form-label" htmlFor="offline-new-pin">Set 8-digit PIN</label>
           <input
@@ -152,8 +182,9 @@ export function OfflineProfileSettings({ profile }: Props) {
           <button className="secondary-btn" disabled={busy || pin.length !== 8 || confirmPin.length !== 8}>
             Enable local copy
           </button>
+          <p className="offline-settings-note">Enter and confirm all eight PIN digits to enable the local copy.</p>
         </form>
-      ) : (
+      ) : enabled ? (
         <>
           <form className="offline-pin-form" onSubmit={(event) => void updatePin(event)}>
             <h3>Change PIN</h3>
@@ -195,16 +226,15 @@ export function OfflineProfileSettings({ profile }: Props) {
             </button>
           </form>
           <p className="offline-pending-count">{pendingCount} pending offline change(s)</p>
+          <button className="secondary-btn" disabled={busy || pendingCount === 0} onClick={() => void syncNow()}>
+            Sync saved changes
+          </button>
           <button className="secondary-btn danger-action" disabled={busy} onClick={() => void disable()}>
             Remove local copy
           </button>
         </>
-      )}
-      <label className="offline-toggle offline-auto-sync">
-        <input type="checkbox" disabled checked={false} readOnly />
-        <span>Sync changes while signed out</span>
-      </label>
-      <p className="offline-settings-note">When signed out, pending changes sync after you sign back in. Your account password is never stored on this device.</p>
+      ) : null}
+      <p className="offline-settings-note">Pending changes sync only after you sign back in to the same account. Your account password is never stored on this device.</p>
       {message && <p className="auth-notice">{message}</p>}
       {error && <p className="auth-error">{error}</p>}
     </section>

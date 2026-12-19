@@ -13,17 +13,25 @@ export const viewport: Viewport = {
 
 export async function generateMetadata(): Promise<Metadata> {
   let name = process.env.NEXT_PUBLIC_SITE_NAME || 'Staffroom';
-  try { name = (await getSiteSettings()).name; } catch { /* Use the environment fallback when the database is unavailable. */ }
+  let logoUrl = process.env.NEXT_PUBLIC_SITE_LOGO_URL || '';
+  try {
+    const settings = await getSiteSettings();
+    name = settings.name;
+    logoUrl = settings.logoUrl;
+  } catch { /* Use the environment fallback when the database is unavailable. */ }
+  const appIcon = logoUrl ? '/api/site-logo?icon=1' : '';
   return {
     title: `${name} | School communication, made simple`,
     description: 'A calm, focused home for school staff communication.',
     applicationName: name,
     manifest: '/manifest.webmanifest',
     appleWebApp: { capable: true, statusBarStyle: 'default', title: name },
-    icons: {
-      icon: ['/api/favicon?v=3', { url: '/icons/staffroom-192.png', sizes: '192x192', type: 'image/png' }],
-      apple: [{ url: '/icons/staffroom-180.png', sizes: '180x180', type: 'image/png' }],
-    },
+    icons: appIcon
+      ? { icon: [{ url: appIcon }], apple: [{ url: appIcon }] }
+      : {
+          icon: ['/api/favicon?v=3', { url: '/icons/staffroom-192.png', sizes: '192x192', type: 'image/png' }],
+          apple: [{ url: '/icons/staffroom-180.png', sizes: '180x180', type: 'image/png' }],
+        },
     other: { 'mobile-web-app-capable': 'yes' },
   };
 }
