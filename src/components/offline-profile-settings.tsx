@@ -34,7 +34,7 @@ export function OfflineProfileSettings({ profile }: Props) {
         setEnabled(Boolean(local));
         if (local) setSettingUp(false);
         setPendingCount(local?.pendingCount || 0);
-        setDownloaded(Boolean(local?.downloadedAt));
+        setDownloaded(Boolean(local?.downloadedAt && local.snapshotVersion === 2));
       }).catch((caught) => {
         setError(caught instanceof Error ? caught.message : "Unable to read local-copy settings.");
       });

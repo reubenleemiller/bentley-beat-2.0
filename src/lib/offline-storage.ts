@@ -12,6 +12,7 @@ export type OfflineProfile = {
   enabled: boolean;
   pendingCount: number;
   downloadedAt?: number;
+  snapshotVersion?: number;
   salt: string;
   verifier: Ciphertext;
 };
@@ -223,7 +224,7 @@ export async function updateOfflineIdentity(input: { userId: string; email: stri
 export async function markLocalCopyDownloaded(userId: string): Promise<void> {
   const saved = await profile(userId);
   if (!saved) return;
-  await saveProfile({ ...saved, downloadedAt: Date.now() });
+  await saveProfile({ ...saved, downloadedAt: Date.now(), snapshotVersion: 2 });
   window.dispatchEvent(new CustomEvent("offline-copy-downloaded"));
 }
 
