@@ -135,10 +135,9 @@ export function OfflineProfileSettings({ profile }: Props) {
     try {
       const download = warmOfflineWorkspace(profile.id);
       for (let progress = 1; progress <= 100; progress += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        await new Promise((resolve) => window.setTimeout(resolve, 10));
         setDownloadProgress(progress);
       }
-      await new Promise((resolve) => window.setTimeout(resolve, 1000));
       await download;
       setMessage("Your workspace, branding, boards, posts, replies, and uploaded images were saved to this device.");
     } catch (caught) {
@@ -275,7 +274,6 @@ export function OfflineProfileSettings({ profile }: Props) {
               <span className="offline-download-progress-fill" style={{ width: `${downloadProgress}%` }} />
             </div>
             <p className="offline-download-percent"><span>{downloadProgress}</span>%</p>
-            <p className="offline-settings-note">Progress advances one percentage point per second so every encryption step remains visible.</p>
           </div>
         </section>
       </div>
