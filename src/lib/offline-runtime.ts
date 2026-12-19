@@ -34,6 +34,14 @@ let syncing = false;
 
 const isAuthPath = (path: string) => path.startsWith("/api/auth/");
 
+export type OfflineSyncProgress = {
+  total: number;
+  completed: number;
+  state: "syncing" | "complete" | "waiting" | "sign-in-required" | "failed" | "busy";
+};
+
+export type OfflineSyncResult = OfflineSyncProgress;
+
 function responseFromJson(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {
     status,
@@ -535,28 +543,44 @@ export function installOfflineFetch(): void {
   };
 }
 
-export async function syncOfflineChanges(userId: string): Promise<void> {
-  if (
-    syncing ||
-    navigator.onLine === false ||
-    !originalFetch ||
-    !isLocalCopyUnlocked(userId)
-  ) return;
+export async function syncOfflineChanges(
+  userId: string,
+  onProgress?: (progress: OfflineSyncProgress) => void,
+): Promise<OfflineSyncResult> {
+  const report = (progress: OfflineSyncProgress) => onProgress?.(progress);
+  if (syncing) {
+    const result = { total: 0, completed: 0, state: "busy" as const };
+    report(result);
+    return result;
+  }
+  if (navigator.onLine === false || !originalFetch || !isLocalCopyUnlocked(userId)) {
+    const result = { total: 0, completed: 0, state: "waiting" as const };
+    report(result);
+    return result;
+  }
   syncing = true;
+  let total = 0;
+  let completed = 0;
   try {
     const operations = await listOfflineOperations(userId);
+    total = operations.length;
+    report({ total, completed, state: "syncing" });
     let activeUserId: string | null;
     try {
       activeUserId = await signedInUserId();
     } catch {
       window.dispatchEvent(new CustomEvent("offline-sync-waiting", { detail: { userId } }));
-      return;
+      const result = { total, completed, state: "waiting" as const };
+      report(result);
+      return result;
     }
     if (activeUserId !== userId) {
       window.dispatchEvent(new CustomEvent("offline-sign-in-required", {
         detail: { userId, accountMismatch: Boolean(activeUserId) },
       }));
-      return;
+      const result = { total, completed, state: "sign-in-required" as const };
+      report(result);
+      return result;
     }
     for (const operation of operations) {
       const send = () => originalFetch!(operation.url, {
@@ -573,11 +597,15 @@ export async function syncOfflineChanges(userId: string): Promise<void> {
         response = await send();
       } catch {
         window.dispatchEvent(new CustomEvent("offline-sync-waiting", { detail: { userId } }));
-        break;
+        const result = { total, completed, state: "waiting" as const };
+        report(result);
+        return result;
       }
       if (response.status === 401 || response.redirected) {
         window.dispatchEvent(new CustomEvent("offline-sign-in-required", { detail: { userId } }));
-        break;
+        const result = { total, completed, state: "sign-in-required" as const };
+        report(result);
+        return result;
       }
       if (!response.ok) {
         const details = await response.json().catch(() => ({}));
@@ -588,7 +616,9 @@ export async function syncOfflineChanges(userId: string): Promise<void> {
         };
         await updateOfflineOperation(failed);
         window.dispatchEvent(new CustomEvent("offline-operation-failed", { detail: failed }));
-        break;
+        const result = { total, completed, state: "failed" as const };
+        report(result);
+        return result;
       }
       try {
         await reconcileOfflineOperation(userId, operation, response);
@@ -602,11 +632,18 @@ export async function syncOfflineChanges(userId: string): Promise<void> {
         };
         await updateOfflineOperation(failed);
         window.dispatchEvent(new CustomEvent("offline-operation-failed", { detail: failed }));
-        break;
+        const result = { total, completed, state: "failed" as const };
+        report(result);
+        return result;
       }
       await removeOfflineOperation(userId, operation.id);
+      completed += 1;
+      report({ total, completed, state: "syncing" });
       window.dispatchEvent(new CustomEvent("offline-operation-synced", { detail: operation }));
     }
+    const result = { total, completed, state: "complete" as const };
+    report(result);
+    return result;
   } finally {
     syncing = false;
   }

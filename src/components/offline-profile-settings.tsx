@@ -8,7 +8,11 @@ import {
   enableLocalCopy,
   listOfflineProfiles,
 } from "@/lib/offline-storage";
-import { syncOfflineChanges, warmOfflineWorkspace } from "@/lib/offline-runtime";
+import {
+  syncOfflineChanges,
+  warmOfflineWorkspace,
+  type OfflineSyncProgress,
+} from "@/lib/offline-runtime";
 
 type Props = { profile: { id: string; email: string; name: string } };
 
@@ -27,6 +31,7 @@ export function OfflineProfileSettings({ profile }: Props) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [syncProgress, setSyncProgress] = useState<number | null>(null);
   const [removeMode, setRemoveMode] = useState<"downloaded" | "disabled" | null>(null);
 
   useEffect(() => {
@@ -145,12 +150,35 @@ export function OfflineProfileSettings({ profile }: Props) {
     setBusy(true);
     setError("");
     setMessage("");
+    setSyncProgress(0);
+    const startedAt = Date.now();
     try {
-      await syncOfflineChanges(profile.id);
-      setMessage("Sync attempted. Any remaining changes will sync after the same account is signed in and online.");
+      const result = await syncOfflineChanges(profile.id, (progress: OfflineSyncProgress) => {
+        setSyncProgress(progress.total
+          ? Math.round((progress.completed / progress.total) * 100)
+          : progress.state === "complete" ? 100 : 0);
+      });
+      if (result.state === "complete") {
+        setSyncProgress(100);
+        setMessage(result.total
+          ? "Workspace synced."
+          : "Your workspace is already up to date.");
+      } else if (result.state === "waiting") {
+        setMessage("Connect to the internet to sync your workspace.");
+      } else if (result.state === "sign-in-required") {
+        setMessage("Sign in to the same account to sync your workspace.");
+      } else if (result.state === "busy") {
+        setMessage("A workspace sync is already in progress.");
+      } else {
+        setError("A saved change could not be synced. Review the pending changes and try again.");
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to start offline sync.");
     } finally {
+      const remaining = 300 - (Date.now() - startedAt);
+      if (remaining > 0)
+        await new Promise((resolve) => window.setTimeout(resolve, remaining));
+      setSyncProgress(null);
       setBusy(false);
     }
   }
@@ -283,8 +311,8 @@ export function OfflineProfileSettings({ profile }: Props) {
           <button className="secondary-btn offline-download-action" disabled={busy || downloaded} onClick={() => void downloadWorkspace()}>
             {downloaded ? "Local workspace downloaded" : "Download local workspace"}
           </button>
-          <button className="secondary-btn" disabled={busy || pendingCount === 0} onClick={() => void syncNow()}>
-            Sync saved changes
+          <button className="secondary-btn" disabled={busy} onClick={() => void syncNow()}>
+            Sync workspace
           </button>
           <button className="secondary-btn danger-action" disabled={busy} onClick={() => setRemoveMode("downloaded")}>
             Remove local copy
@@ -307,6 +335,22 @@ export function OfflineProfileSettings({ profile }: Props) {
                 <circle className="offline-download-circle-value" cx="60" cy="60" r="52" style={{ strokeDashoffset: 327 - (327 * downloadProgress) / 100 }} />
               </svg>
               <span><strong>{downloadProgress}</strong>%</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    )}
+    {syncProgress !== null && (
+      <div className="modal-backdrop offline-sync-modal" role="presentation">
+        <section className="modal" role="dialog" aria-modal="true" aria-labelledby="offline-sync-title">
+          <div className="modal-header"><div><h2 id="offline-sync-title">Syncing your workspace</h2></div></div>
+          <div className="modal-body">
+            <div className="offline-sync-circle" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={syncProgress}>
+              <svg viewBox="0 0 120 120" aria-hidden="true">
+                <circle className="offline-download-circle-track" cx="60" cy="60" r="52" />
+                <circle className="offline-download-circle-value" cx="60" cy="60" r="52" style={{ strokeDashoffset: 327 - (327 * syncProgress) / 100 }} />
+              </svg>
+              <span><strong>{syncProgress}</strong>%</span>
             </div>
           </div>
         </section>

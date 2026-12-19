@@ -85,6 +85,13 @@ export function OfflineWorkspace() {
     deactivateOfflineUser();
     setSession(null);
   };
+  const openProfile = () => {
+    if (navigator.onLine) {
+      window.location.assign("/profile");
+      return;
+    }
+    setScreen("profile");
+  };
   if (screen === "admin") return <AdminConsole offline={{
     siteSettings: session.siteSettings,
     lock,
@@ -99,7 +106,7 @@ export function OfflineWorkspace() {
     siteSettings: session.siteSettings,
     lock,
     openAdmin: () => setScreen("admin"),
-    openProfile: () => setScreen("profile"),
+    openProfile,
   }} />;
 }
 

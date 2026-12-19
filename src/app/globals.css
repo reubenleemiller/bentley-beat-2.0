@@ -4224,16 +4224,23 @@ select.form-input {
   margin: 0 0 10px;
   padding: 10px 14px;
 }
-.offline-download-modal .modal {
+.offline-download-modal .modal,
+.offline-sync-modal .modal {
   width: min(440px, calc(100vw - 32px));
 }
-.offline-download-circle {
+.offline-download-circle,
+.offline-sync-circle {
   position: relative;
+  display: grid;
   width: 144px;
   height: 144px;
   margin: 16px auto;
+  place-items: center;
 }
-.offline-download-circle svg {
+.offline-download-circle svg,
+.offline-sync-circle svg {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   transform: rotate(-90deg);
@@ -4251,18 +4258,18 @@ select.form-input {
   stroke-dasharray: 327;
   transition: stroke-dashoffset 10ms linear;
 }
-.offline-download-circle > span {
-  position: absolute;
-  top: 50%;
-  left: 50%;
+.offline-download-circle > span,
+.offline-sync-circle > span {
+  position: relative;
+  z-index: 1;
   display: block;
   color: var(--navy);
   font-size: 22px;
   line-height: 1;
   white-space: nowrap;
-  transform: translate(-50%, -50%);
 }
-.offline-download-circle > span strong {
+.offline-download-circle > span strong,
+.offline-sync-circle > span strong {
   margin: 0;
   font-size: 34px;
 }
