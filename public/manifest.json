@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "Staffroom",
+  "short_name": "Staffroom",
+  "description": "A calm, focused home for school staff communication.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "background_color": "#fbfcfa",
+  "theme_color": "#18353d",
+  "icons": [
+    {
+      "src": "/icons/staffroom-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/staffroom-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/staffroom-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
