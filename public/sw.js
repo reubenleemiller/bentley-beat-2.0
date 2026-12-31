@@ -1,4 +1,5 @@
-const CACHE_VERSION = "staffroom-shell-v5";
+const CACHE_VERSION = "staffroom-shell-v6";
+const LOCAL_DEV_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(self.location.hostname);
 const OFFLINE_URL = "/offline";
 const CACHE_URLS = [
   OFFLINE_URL,
@@ -24,6 +25,10 @@ async function cacheOfflinePageAssets(cache) {
 }
 
 self.addEventListener("install", (event) => {
+  if (LOCAL_DEV_HOST) {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
   event.waitUntil(
     caches.open(CACHE_VERSION).then(async (cache) => {
       await cache.addAll(CACHE_URLS);
@@ -34,6 +39,10 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
+  if (LOCAL_DEV_HOST) {
+    event.waitUntil(self.clients.claim());
+    return;
+  }
   event.waitUntil(
     caches
       .keys()
@@ -53,6 +62,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
 
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
+
+  // Next.js development chunks can change without their URLs changing.
+  // Let the dev server serve them directly on local development hosts.
+  if (LOCAL_DEV_HOST) return;
 
   if (request.mode === "navigate") {
     event.respondWith(

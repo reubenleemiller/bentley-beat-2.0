@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RichEditor } from "@/components/rich-editor";
+import { LegalLinks } from "@/components/legal-links";
 import { RichHtml } from "@/components/rich-html";
 import {
   SiteBrand,
@@ -958,6 +959,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
               }
             />
           )}
+          <LegalLinks className="workspace-legal-links" />
         </main>
         {showComposer && selectedBoard && (
           <Composer

@@ -237,3 +237,31 @@ Copyright (C) 2026 Reuben Miller
 Staffroom is licensed under the [GNU Affero General Public License v3.0](./LICENSE), version 3 only (AGPL-3.0-only).
 
 The repository's source code is available at [github.com/reubenleemiller/bentley-beat-2.0](https://github.com/reubenleemiller/bentley-beat-2.0). See the license for the terms governing network use, modification, and redistribution.
+
+### Editor attachments and Google Drive
+
+The rich text editor's image and file buttons open an attachment dialog. Files can also be dropped directly onto the editor. JPG, PNG, WebP, PDF and Word files up to 15 MB can be attached.
+
+#### Set up Google Drive
+
+You need a Google account and access to [Google Cloud Console](https://console.cloud.google.com/). Google Cloud organizes settings into projects. Staffroom needs one project for the Drive integration.
+
+1. Open Cloud Console and sign in with the account that will manage the project.
+2. Click the project selector at the top of the page, then **New Project**. Enter a name such as **Staffroom Drive**, click **Create**, and wait for creation to finish. Select the new project in the project selector.
+3. Open the navigation menu and choose **APIs & Services**, then **Library**. Search for **Google Drive API**, open its page, and click **Enable**. Repeat for **Google Picker API**. If the button says **Manage**, the API is already enabled.
+4. Open the project dashboard and find the **Project number** in the project information. Copy the number. Staffroom uses the numeric project number for `NEXT_PUBLIC_GOOGLE_PROJECT_NUMBER`.
+5. Have the project administrator create the web application client ID and browser API key for this project. Google describes the credential setup in its [Google Picker web app guide](https://developers.google.com/workspace/drive/picker/guides/web-picker). You will need the client ID and API key values for the next step.
+6. Open the Staffroom folder in your editor. Create `.env.local` by copying `.env.example` if you have not already done so. Add the three values below, replacing the example text with the values from your project.
+
+   ```dotenv
+   NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-web-client-id
+   NEXT_PUBLIC_GOOGLE_API_KEY=your-browser-api-key
+   NEXT_PUBLIC_GOOGLE_PROJECT_NUMBER=your-numeric-project-number
+   ```
+
+7. Save the file. Stop the development server with Ctrl+C and start it again with `npm run dev`. For a deployed site, set the same variables in the hosting provider's build environment and rebuild the site.
+8. Open Staffroom, open a text editor, and click the file button. Choose **Upload from Google Drive**, select a Google account when prompted, and pick a file. Review the selected file and click **Insert**.
+
+If the Drive button says **Not configured for this site**, check that all three values are present in the environment used to build the app, then restart or rebuild. If Google reports a configuration error, ask the project administrator to check the web client and browser key against Google's setup guide and the address where Staffroom is running.
+
+Selected supported files are copied into Staffroom attachments. Google Docs, Sheets and Slides are exported as PDF when possible. Files that exceed the limit or cannot be copied are inserted as Drive links; recipients need permission to open the original in Google Drive. The editor does not change sharing permissions.

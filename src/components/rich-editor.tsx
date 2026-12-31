@@ -12,7 +12,8 @@ import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
 import TableRow from '@tiptap/extension-table-row';
 import katex from 'katex';
-import { Icon, Spinner } from './icons';
+import { Icon } from './icons';
+import { AttachmentDialog, type PendingAttachment } from './attachment-dialog';
 
 const Underline = Mark.create({
   name: 'underline',
@@ -195,10 +196,9 @@ const ImageNode = TiptapNode.create({
 });
 
 export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?: (html: string) => void; initialContent?: string }) {
-  const fileInput = useRef<HTMLInputElement>(null);
-  const [accept, setAccept] = useState('image/*,.pdf,.doc,.docx');
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState('');
+  const [attachmentDialog, setAttachmentDialog] = useState<{ imagesOnly: boolean; files: File[] } | null>(null);
+  const attachmentSelection = useRef<{ from: number; to: number } | null>(null);
+  const [fileHover, setFileHover] = useState(false);
   const [wordCount, setWordCount] = useState(0);
   const [mathOpen, setMathOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -260,17 +260,31 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
     { label: '“', title: 'Quote', className: '', action: () => run(() => editor.chain().focus().toggleBlockquote().run()), active: editor.isActive('blockquote') }
   ];
 
-  async function upload(file: File) {
-    setUploading(true);
-    setUploadError('');
-    try {
-      const form = new FormData(); form.append('file', file);
-      const response = await fetch('/api/uploads', { method: 'POST', body: form });
-      const data = await response.json();
-      if (!response.ok) { setUploadError(data.error || 'Unable to upload this file.'); return; }
-      if (file.type.startsWith('image/')) editor?.chain().focus().insertContent({ type: 'image', attrs: { src: data.attachment.url, alt: file.name, title: file.name } }).run();
-      else editor?.chain().focus().insertContent(`<p><a href="${data.attachment.url}" target="_blank" rel="noopener noreferrer">${file.name}</a></p>`).run();
-    } catch { setUploadError('Unable to reach the upload service.'); } finally { setUploading(false); }
+  function openAttachments(imagesOnly = false, files: File[] = []) {
+    if (!editor) return;
+    attachmentSelection.current = { from: editor.state.selection.from, to: editor.state.selection.to };
+    setAttachmentDialog({ imagesOnly, files });
+  }
+
+  async function insertAttachments(items: PendingAttachment[]) {
+    if (!editor) return;
+    const content: any[] = [];
+    for (const item of items) {
+      let url = item.url;
+      if (item.file) {
+        const form = new FormData(); form.append('file', item.file);
+        const response = await fetch('/api/uploads', { method: 'POST', body: form });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Unable to upload this file.');
+        url = data.attachment.url;
+      }
+      if (!url) continue;
+      if (item.file?.type.startsWith('image/')) content.push({ type: 'image', attrs: { src: url, alt: item.name, title: item.name } });
+      else content.push({ type: 'text', text: item.name, marks: [{ type: 'link', attrs: { href: url, target: '_blank' } }] }, { type: 'text', text: ' ' });
+    }
+    const chain = editor.chain().focus();
+    if (attachmentSelection.current) chain.setTextSelection(attachmentSelection.current);
+    chain.insertContent(content).run();
   }
 
   function openTableMenu(event: React.MouseEvent<HTMLDivElement>) {
@@ -351,8 +365,8 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       {tools.map((tool) => <button type="button" key={tool.title} title={tool.title} aria-label={tool.title} className={`${tool.active ? 'is-active ' : ''}${tool.className}`} onClick={tool.action}>{tool.label}</button>)}
       <span className="editor-divider" />
       <button type="button" title="Add link" aria-label="Add link" onClick={openLinkEditor}><Icon name="link" size={14} /></button>
-      <button type="button" title="Attach an image" aria-label="Attach an image" onClick={() => { setAccept('image/*'); fileInput.current?.click(); }} disabled={uploading}><Icon name="image" size={14} /></button>
-      <button type="button" title="Attach a document" aria-label="Attach a document" onClick={() => { setAccept('.pdf,.doc,.docx'); fileInput.current?.click(); }} disabled={uploading}><Icon name="file" size={14} /></button>
+      <button type="button" title="Attach an image" aria-label="Attach an image" onClick={() => openAttachments(true)}><Icon name="image" size={14} /></button>
+      <button type="button" className="editor-attach-button" title="Add files or Google Drive attachments" aria-label="Add files or Google Drive attachments" onClick={() => openAttachments()}><Icon name="file" size={14} /><span>Add files / Drive</span></button>
       <button type="button" title="Insert KaTeX formula" aria-label="Insert formula" onClick={() => setMathOpen(true)}>∑</button>
       <input className="editor-color-input" type="color" defaultValue="#238985" title="Text color" aria-label="Text color" onMouseDown={(event) => event.preventDefault()} onChange={(event) => editor.chain().focus().setMark('textColor', { color: event.target.value }).run()} />
       <HighlightPicker editor={editor} />
@@ -371,12 +385,14 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
         {(['25% 25%', '50% 50%', '75% 75%'] as const).map((position) => <button type="button" key={position} className={imageSelection.attrs.objectPosition === position ? 'is-active' : ''} onClick={() => updateImageAttributes({ objectPosition: position })}>{position === '25% 25%' ? 'Top left' : position === '75% 75%' ? 'Bottom right' : 'Center'}</button>)}
       </div>}
     </div>}
-    <input ref={fileInput} type="file" accept={accept} hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ''; }} />
-    {uploading && <div className="editor-uploading"><Spinner /> Uploading attachment…</div>}
-    {uploadError && <div className="editor-upload-error" role="status">{uploadError}</div>}
-    <div className="editor-content-shell" onContextMenu={openTableMenu} onClick={() => contextMenu && setContextMenu(null)}>
+    <div className={`editor-content-shell ${fileHover ? 'editor-file-hover' : ''}`} onContextMenu={openTableMenu} onClick={() => contextMenu && setContextMenu(null)}
+      onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setFileHover(true); } }}
+      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setFileHover(false); }}
+      onDropCapture={event => { if (event.dataTransfer.files.length) { event.preventDefault(); event.stopPropagation(); setFileHover(false); openAttachments(false, Array.from(event.dataTransfer.files)); } }}>
+      {fileHover && <div className="editor-drop-hint">Drop files to add them</div>}
       <EditorContent editor={editor} className="editor-content" onKeyDown={handleEditorKeyDown} />
     </div>
+    {attachmentDialog && <AttachmentDialog imagesOnly={attachmentDialog.imagesOnly} initialFiles={attachmentDialog.files} onClose={() => setAttachmentDialog(null)} onInsert={insertAttachments} />}
     {contextMenu && <TableContextMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)} commands={{ addRowBefore: () => tableCommand(() => editor.chain().focus().addRowBefore().run()), addRowAfter: () => tableCommand(() => editor.chain().focus().addRowAfter().run()), addColumnBefore: () => tableCommand(() => editor.chain().focus().addColumnBefore().run()), addColumnAfter: () => tableCommand(() => editor.chain().focus().addColumnAfter().run()), makeColumnNarrower: () => { resizeSelectedColumn(-24); setContextMenu(null); }, makeColumnWider: () => { resizeSelectedColumn(24); setContextMenu(null); }, makeRowShorter: () => { resizeSelectedRow(-12); setContextMenu(null); }, makeRowTaller: () => { resizeSelectedRow(12); setContextMenu(null); }, deleteRow: () => tableCommand(() => editor.chain().focus().deleteRow().run()), deleteColumn: () => tableCommand(() => editor.chain().focus().deleteColumn().run()), deleteTable: () => tableCommand(() => editor.chain().focus().deleteTable().run()) }} />}
     {linkOpen && <LinkEditor onClose={() => setLinkOpen(false)} onInsert={({ url, label }) => { const selection = linkSelection.current; const chain = editor.chain().focus(); if (selection) chain.setTextSelection(selection); if (label.trim()) chain.insertContent({ type: 'text', text: label.trim(), marks: [{ type: 'link', attrs: { href: url } }] }).run(); else chain.setLink({ href: url }).run(); setLinkOpen(false); }} />}
     {mathOpen && <MathEditor onClose={() => setMathOpen(false)} onInsert={({ latex, display }) => { editor.chain().focus().insertContent({ type: 'math', attrs: { latex, display } }).run(); setMathOpen(false); }} />}

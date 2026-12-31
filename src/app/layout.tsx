@@ -4,6 +4,7 @@ import 'katex/dist/katex.min.css';
 import { getSiteSettings } from '@/lib/site-settings';
 import { StartupLoader } from '@/components/startup-loader';
 import { ClientBootstrap } from '@/components/client-bootstrap';
+import { AdditionalLegalFooter } from '@/components/legal-links';
 
 export const dynamic = 'force-dynamic';
 export const viewport: Viewport = {
@@ -45,6 +46,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <StartupLoader />
         <ClientBootstrap />
         {children}
+        <AdditionalLegalFooter />
       </body>
     </html>
   );
