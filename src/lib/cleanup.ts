@@ -170,8 +170,21 @@ export async function cleanupUnusedData(now = new Date()) {
         )
         .toArray(),
       users.find({}, { projection: { id: 1, avatarUrl: 1 } }).toArray(),
-      getSiteSettings().catch(() => null),
+      getSiteSettings(),
     ]);
+  // Soft-deleted records remain recoverable until the retention window ends.
+  // Their assets must remain available throughout that window.
+  const [retainedPosts, retainedBoards, retainedMessages] = await Promise.all([
+    posts.find({}, { projection: { contentHtml: 1 } }).toArray(),
+    boards.find({}, { projection: { description: 1 } }).toArray(),
+    chatMessages.find({}, { projection: { body: 1, authorAvatarUrl: 1 } }).toArray(),
+  ]);
+  retainedPosts.forEach((post) => collectReferences(post.contentHtml));
+  retainedBoards.forEach((board) => collectReferences(board.description));
+  retainedMessages.forEach((message) => {
+    collectReferences(message.body);
+    collectReferences(message.authorAvatarUrl);
+  });
   activePosts.forEach((post) => collectReferences(post.contentHtml));
   activeBoards.forEach((board) => collectReferences(board.description));
   activeUsers.forEach((user) => collectReferences(user.avatarUrl));
@@ -305,13 +318,11 @@ export async function cleanupUnusedData(now = new Date()) {
   for (const attachment of oldMetadata) {
     const id = attachment.id || attachment.gridFsId?.toHexString?.();
     const gridFsId = attachment.gridFsId?.toHexString?.() || attachment.id;
-    if (!id || !gridFsId || references.has(String(id).toLowerCase())) continue;
-    if (attachment.postId && referencedPostIds.has(attachment.postId)) continue;
-    try {
-      await bucket.delete(new ObjectId(gridFsId));
-    } catch {
-      /* The GridFS file may already be gone. */
-    }
+    if (!id || !gridFsId || references.has(String(id).toLowerCase()) || references.has(String(gridFsId).toLowerCase())) continue;
+    const fileId = new ObjectId(gridFsId);
+    const db = await getDb();
+    const storedFile = await db.collection("attachments.files").findOne({ _id: fileId }, { projection: { _id: 1 } });
+    if (storedFile) await bucket.delete(fileId);
     await attachments.deleteOne({ id: attachment.id });
     removedAttachments++;
   }
@@ -340,7 +351,8 @@ export async function cleanupUnusedData(now = new Date()) {
     }
   }
 
-  // GridFS chunks whose file metadata disappeared cannot be read or recovered.
+  // Only remove old orphan chunks. New chunks can precede their file record
+  // while an upload is still in progress.
   const db = await getDb();
   const fileIds = (
     await db
@@ -352,7 +364,10 @@ export async function cleanupUnusedData(now = new Date()) {
     "removedGridFsChunks",
     db
       .collection("attachments.chunks")
-      .deleteMany(fileIds.length ? { files_id: { $nin: fileIds } } : {}),
+      .deleteMany({
+        _id: { $type: "objectId", $lt: ObjectId.createFromTime(Math.floor(uploadCutoff.getTime() / 1000)) },
+        ...(fileIds.length ? { files_id: { $nin: fileIds } } : {}),
+      }),
   );
 
   return { ...counts, removedAttachments, removedGridFsFiles };

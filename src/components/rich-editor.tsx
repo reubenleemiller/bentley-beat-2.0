@@ -28,6 +28,30 @@ const TextColor = Mark.create({
   renderHTML({ HTMLAttributes }) { return ['span', { style: `color: ${HTMLAttributes.color}` }, 0]; }
 });
 
+const editorFonts = [
+  { id: 'times', label: 'Times New Roman' },
+  { id: 'arial', label: 'Arial' },
+  { id: 'georgia', label: 'Georgia' },
+  { id: 'verdana', label: 'Verdana' },
+  { id: 'courier', label: 'Courier New' },
+  { id: 'calibri', label: 'Calibri' }
+] as const;
+
+const FontFamily = Mark.create({
+  name: 'fontFamily',
+  addAttributes() { return { font: { default: 'times' } }; },
+  parseHTML() {
+    return editorFonts.map(({ id }) => ({
+      tag: 'span.text-font-' + id,
+      getAttrs: () => ({ font: id })
+    }));
+  },
+  renderHTML({ mark }) {
+    const font = editorFonts.find(({ id }) => id === mark.attrs.font)?.id || 'times';
+    return ['span', { class: 'text-font-' + font }, 0];
+  }
+});
+
 const ResizableTableRow = TableRow.extend({
   addAttributes() {
     return {
@@ -296,6 +320,7 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       StarterKit,
       Underline,
       TextColor,
+      FontFamily,
       Highlight.configure({ multicolor: true }),
       MathNode,
       ImageNode,
@@ -454,6 +479,11 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       <button type="button" title="Attach an image" aria-label="Attach an image" onClick={() => openAttachments(true)}><Icon name="image" size={14} /></button>
       <button type="button" className="editor-attach-button" title="Add files or Google Drive attachments" aria-label="Add files or Google Drive attachments" onClick={() => openAttachments()}><Icon name="file" size={14} /></button>
       <button type="button" title="Insert KaTeX formula" aria-label="Insert formula" onClick={() => setMathOpen(true)}>∑</button>
+      <select className="editor-font-select" aria-label="Text font" title="Text font"
+        value={editor.getAttributes('fontFamily').font || 'times'}
+        onChange={event => editor.chain().focus().setMark('fontFamily', { font: event.target.value }).run()}>
+        {editorFonts.map(font => <option key={font.id} value={font.id}>{font.label}</option>)}
+      </select>
       <input className="editor-color-input" type="color" defaultValue="#238985" title="Text color" aria-label="Text color" onMouseDown={(event) => event.preventDefault()} onChange={(event) => editor.chain().focus().setMark('textColor', { color: event.target.value }).run()} />
       <HighlightPicker editor={editor} />
       <span className="editor-divider" />
