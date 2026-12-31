@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RichEditor } from "@/components/rich-editor";
 import { LegalLinks } from "@/components/legal-links";
+import { WorkspaceTopbar } from "@/components/workspace-topbar";
+import { useSearchProgress } from "@/components/search-progress";
+import { ProfileMenu, NotificationDrawer } from "@/components/workspace-header-menus";
 import { RichHtml } from "@/components/rich-html";
 import {
   SiteBrand,
@@ -130,8 +133,11 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
     replies: SearchResult[];
   } | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
+  const { trackSearch, progress: searchProgress } = useSearchProgress();
+  const searchRequest = useRef(0);
   const [bookmarked, setBookmarked] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const initialNavigationHandled = useRef(false);
   const [pendingOfflineIds, setPendingOfflineIds] = useState<string[]>([]);
   const [isOnline, setIsOnline] = useState(true);
   const knownNotificationIds = useRef(new Set<string>());
@@ -322,6 +328,35 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
   }, []);
 
   useEffect(() => {
+    if (loading || !user || initialNavigationHandled.current) return;
+    initialNavigationHandled.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const query = params.get("q");
+    if (query?.trim()) {
+      setGlobalSearch(query);
+      void runSearch(query);
+    }
+    const panel = params.get("panel");
+    if (panel === "notifications") setShowNotifications(true);
+    if (panel === "preferences") setView("settings");
+    if (panel === "signout") void logout();
+    const board = params.get("board");
+    if (board) {
+      setSelectedBoardId(board);
+      setHighlightPostId(params.get("post") || "");
+      setView("boards");
+    }
+    if (query || panel || board) {
+      params.delete("q");
+      params.delete("panel");
+      params.delete("board");
+      params.delete("post");
+      const remaining = params.toString();
+      window.history.replaceState(null, "", window.location.pathname + (remaining ? "?" + remaining : ""));
+    }
+  }, [loading, user]);
+
+  useEffect(() => {
     if (!loading && user)
       window.dispatchEvent(new Event("staffroom-screen-ready"));
   }, [loading, user]);
@@ -389,12 +424,13 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
     }
     let cancelled = false;
     const query = boardSearch.trim();
-    void fetch(
-      `/api/search?q=${encodeURIComponent(query)}&boardId=${encodeURIComponent(selectedBoardId)}`,
-    )
-      .then((response) =>
-        response.ok ? response.json() : { posts: [] as SearchResult[] },
-      )
+    const timer = window.setTimeout(() => {
+      void trackSearch(async () => {
+        const response = await fetch(
+          `/api/search?q=${encodeURIComponent(query)}&boardId=${encodeURIComponent(selectedBoardId)}`,
+        );
+        return response.ok ? response.json() : { posts: [] as SearchResult[] };
+      })
       .then((data) => {
         if (cancelled) return;
         const posts = data.posts || [];
@@ -409,11 +445,18 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
               ]),
           ),
         );
+      }).catch(() => {
+        if (!cancelled) {
+          setBoardSearchPostIds([]);
+          setBoardReplySearchPreviews({});
+        }
       });
+    }, 200);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [boardSearch, offline, selectedBoardId]);
+  }, [boardSearch, offline, selectedBoardId, trackSearch]);
 
   useEffect(
     () => () => {
@@ -497,6 +540,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
   async function runSearch(query = globalSearch, boardId?: string) {
     const term = query.trim();
     if (!term) return;
+    const requestId = ++searchRequest.current;
     setSearchLoading(true);
     setSearchResults({
       query: term,
@@ -506,20 +550,22 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
       replies: [],
     });
     setView("search");
-    const response = await fetch(
-      `/api/search?q=${encodeURIComponent(term)}${boardId ? `&boardId=${encodeURIComponent(boardId)}` : ""}`,
-    );
-    const data = response.ok
-      ? await response.json()
-      : { boards: [], posts: [], replies: [] };
-    setSearchResults({
-      query: term,
-      boardId,
-      boards: data.boards || [],
-      posts: data.posts || [],
-      replies: data.replies || [],
-    });
-    setSearchLoading(false);
+    try {
+      const data = await trackSearch(async () => {
+        const response = await fetch(
+          `/api/search?q=${encodeURIComponent(term)}${boardId ? `&boardId=${encodeURIComponent(boardId)}` : ""}`,
+        );
+        if (!response.ok) throw new Error("Search is unavailable.");
+        return response.json();
+      });
+      if (requestId === searchRequest.current) setSearchResults({
+        query: term, boardId, boards: data.boards || [], posts: data.posts || [], replies: data.replies || [],
+      });
+    } catch {
+      if (requestId === searchRequest.current) notify("Unable to complete the search. Please try again.");
+    } finally {
+      if (requestId === searchRequest.current) setSearchLoading(false);
+    }
   }
   function openBoard(boardId: string, postId?: string) {
     setSelectedBoardId(boardId);
@@ -721,18 +767,6 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
     else await confirmLogout(false);
   }
   useEffect(() => {
-    const avatar = document.querySelector<HTMLElement>(
-      '.top-actions [title="Your profile"] .avatar',
-    );
-    if (!avatar || !user?.avatarUrl) return;
-    const image = document.createElement("img");
-    image.src = user.avatarUrl;
-    image.alt = "";
-    avatar.replaceChildren(image);
-    avatar.classList.add("has-avatar-image");
-    avatar.style.backgroundImage = "";
-  }, [user?.avatarUrl]);
-  useEffect(() => {
     if (!showProfile) return;
     const close = (event: PointerEvent) => {
       const target = event.target as HTMLElement;
@@ -752,6 +786,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
 
   return (
     <>
+      {searchProgress}
       <div className="app-shell">
         <Sidebar
           site={site}
@@ -766,88 +801,24 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
           openOfflineProfile={offline?.openProfile}
         />
         <main className="main-area">
-          <header className="topbar">
-            <div className="breadcrumb">
-              <strong>{site.name}</strong>
-              <span style={{ margin: "0 8px", color: "#b3bdbc" }}>/</span>
-              {view === "home"
-                ? "Overview"
-                : view === "boards"
-                  ? selectedBoard?.name || "Message boards"
-                  : view === "archive"
-                    ? "Past school years"
-                    : view === "bookmarks"
-                      ? "Saved posts"
-                      : "Preferences"}
-            </div>
-            <div className="top-actions">
-              <span className={`status-pill connection-status ${isOnline ? "online" : "offline"}`}>{isOnline ? "Online" : "Offline"}</span>
-              {offline && pendingOfflineIds.length > 0 && (
-                <span className="status-pill offline-change-badge">{pendingOfflineIds.length} waiting to sync</span>
-              )}
-              <div className="search-box top-search">
-                <Icon name="search" size={14} />
-                <input
-                  value={globalSearch}
-                  onChange={(event) => setGlobalSearch(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      void runSearch();
-                    }
-                  }}
-                  placeholder={`Search ${site.name}`}
-                />
-              </div>
-              <button
-                className="top-icon-btn"
-                title="Notifications"
-                aria-label="Notifications"
-                onClick={() => {
-                  setShowNotifications((current) => !current);
-                  setShowProfile(false);
-                }}
-              >
-                <Icon name="bell" size={17} />
-                {unreadNotificationCount > 0 && (
-                  <span
-                    className="notification-dot"
-                    aria-label={`${unreadNotificationCount} unread notifications`}
-                  >
-                    {unreadNotificationCount > 99
-                      ? "99+"
-                      : unreadNotificationCount}
-                  </span>
-                )}
-              </button>
-              <button
-                className="top-icon-btn"
-                title="Your profile"
-                aria-label="Your profile"
-                onClick={() => {
-                  setShowProfile((current) => !current);
-                  setShowNotifications(false);
-                }}
-              >
-                <span
-                  className="avatar teal"
-                  style={{ width: 26, height: 26, fontSize: 9 }}
-                >
-                  {initials(user.name)}
-                </span>
-              </button>
-            </div>
+          <WorkspaceTopbar
+            siteName={site.name}
+            section={view === "home" ? "Overview" : view === "boards" ? selectedBoard?.name || "Message boards" : view === "archive" ? "Past school years" : view === "bookmarks" ? "Saved posts" : view === "search" ? "Search" : "Preferences"}
+            online={isOnline}
+            search={globalSearch}
+            onSearchChange={setGlobalSearch}
+            onSearch={query => void runSearch(query)}
+            unread={unreadNotificationCount}
+            onNotifications={() => { setShowNotifications(current => !current); setShowProfile(false); }}
+            onProfile={() => { setShowProfile(current => !current); setShowNotifications(false); }}
+            userName={user.name}
+            avatarUrl={user.avatarUrl}
+            extraStatus={offline && pendingOfflineIds.length > 0 ? <span className="status-pill offline-change-badge">{pendingOfflineIds.length} waiting to sync</span> : null}
+          >
             {showProfile && (
-              <ProfileMenu
-                user={user}
-                setView={setView}
-                logout={logout}
-                close={() => setShowProfile(false)}
-                offline={Boolean(offline)}
-                openOfflineProfile={offline?.openProfile}
-              />
+              <ProfileMenu user={user} setView={setView} logout={logout} close={() => setShowProfile(false)} offline={Boolean(offline)} openOfflineProfile={offline?.openProfile} />
             )}
-          </header>
+          </WorkspaceTopbar>
           {showNotifications && (
             <NotificationDrawer
               notifications={notifications}
@@ -1257,132 +1228,6 @@ function NavItem({
     </button>
   );
 }
-function ProfileMenu({
-  user,
-  setView,
-  logout,
-  close,
-  offline,
-  openOfflineProfile,
-}: {
-  user: User;
-  setView: (view: View) => void;
-  logout: () => void;
-  close: () => void;
-  offline: boolean;
-  openOfflineProfile?: () => void;
-}) {
-  return (
-    <div className="profile-menu">
-      <div className="profile-menu-user">
-        <span className="avatar teal">
-          {user.avatarUrl ? (
-            <img src={user.avatarUrl} alt="" />
-          ) : (
-            initials(user.name)
-          )}
-        </span>
-        <span>
-          <strong>{user.name}</strong>
-          <small>{user.email}</small>
-        </span>
-      </div>
-      <button
-        onClick={() => {
-          if (offline) {
-            openOfflineProfile?.();
-            close();
-          } else {
-            window.location.href = "/profile";
-          }
-        }}
-      >
-        <Icon name="user" size={14} /> Profile
-      </button>
-      <button
-        onClick={() => {
-          setView("settings");
-          close();
-        }}
-      >
-        <Icon name="settings" size={14} /> Preferences
-      </button>
-      <button onClick={logout}>
-        <Icon name="user" size={14} /> Sign out
-      </button>
-    </div>
-  );
-}
-function NotificationDrawer({
-  notifications,
-  openBoard,
-  dismiss,
-  close,
-}: {
-  notifications: Notification[];
-  openBoard: (id: string, postId?: string) => void;
-  dismiss: (id: string) => void;
-  close: () => void;
-}) {
-  return (
-    <aside className="notification-drawer" aria-label="Notifications">
-      <div className="drawer-header">
-        <div>
-          <p className="eyebrow">Your activity</p>
-          <h2>Notifications</h2>
-        </div>
-        <button
-          className="modal-close"
-          onClick={close}
-          aria-label="Close notifications"
-        >
-          <Icon name="close" size={17} />
-        </button>
-      </div>
-      {notifications.length ? (
-        notifications.map((notification) => (
-          <div className="notification-item" key={notification.id}>
-            <button
-              className="notification-open"
-              onClick={() =>
-                openBoard(notification.boardId, notification.postId)
-              }
-            >
-              <span className="notification-item-dot" />
-              <span>
-                <strong>
-                  {notification.authorName
-                    ? `${notification.authorName} replied to ${notification.postTitle}`
-                    : notification.postTitle}
-                </strong>
-                <small>
-                  {notification.boardName} ·{" "}
-                  {new Date(notification.createdAt).toLocaleString()}
-                </small>
-                {notification.preview && <em>{notification.preview}</em>}
-              </span>
-            </button>
-            <button
-              className="notification-dismiss"
-              type="button"
-              aria-label={`Remove notification for ${notification.postTitle}`}
-              onClick={() => dismiss(notification.id)}
-            >
-              <Icon name="close" size={14} />
-            </button>
-          </div>
-        ))
-      ) : (
-        <div className="empty-state">
-          <Icon name="bell" size={22} />
-          <h3>Nothing new</h3>
-          <p>Notifications about subscribed boards will appear here.</p>
-        </div>
-      )}
-    </aside>
-  );
-}
-
 function ReplyPreview({
   notification,
   open,
@@ -2508,6 +2353,20 @@ function Preferences({
           <p>Choose how you stay in the loop across your school community.</p>
         </div>
       </div>
+      {user && <section className="panel preferences-profile">
+        <div className="panel-header">
+          <div><div className="panel-title">Your profile</div><div className="panel-subtitle">Your staff workspace details</div></div>
+          <a href="/profile" className="secondary-btn">Edit profile</a>
+        </div>
+        <div className="preferences-profile-details">
+          <span className="profile-avatar-large">{user.avatarUrl ? <img src={user.avatarUrl} alt="" /> : initials(user.name)}</span>
+          <dl>
+            <div><dt>Name</dt><dd>{user.name}</dd></div>
+            <div><dt>School email</dt><dd>{user.email}</dd></div>
+            <div><dt>Role</dt><dd>{user.staffRole || (user.role === "admin" ? "Administrator" : "Teacher")}</dd></div>
+          </dl>
+        </div>
+      </section>}
       {user && <PushNotificationSettings notify={notify} />}
       <div className="panel" style={{ maxWidth: 760 }}>
         <div className="panel-header">
