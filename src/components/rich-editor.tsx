@@ -195,9 +195,94 @@ const ImageNode = TiptapNode.create({
   }
 });
 
+const FileAttachmentNode = TiptapNode.create({
+  name: 'fileAttachment',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return { href: { default: '' }, name: { default: 'Attachment' }, kind: { default: 'file' } };
+  },
+  parseHTML() {
+    return [{
+      tag: 'span.file-attachment',
+      getAttrs: (dom) => {
+        const element = dom as HTMLElement;
+        const link = element.querySelector('a');
+        return { href: link?.getAttribute('href') || '', name: element.title || link?.textContent || 'Attachment', kind: element.classList.contains('file-attachment-image') ? 'image' : 'file' };
+      }
+    }];
+  },
+  renderHTML({ node }) {
+    return ['span', { class: 'file-attachment' + (node.attrs.kind === 'image' ? ' file-attachment-image' : ''), title: node.attrs.name },
+      ['a', { href: node.attrs.href, target: '_blank', rel: 'noopener noreferrer' }, node.attrs.name]];
+  },
+  addNodeView() {
+    return ({ node, editor, getPos }) => {
+      const dom = document.createElement('span');
+      const link = document.createElement('a');
+      const remove = document.createElement('button');
+      dom.contentEditable = 'false';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      remove.type = 'button';
+      remove.className = 'file-attachment-remove';
+      remove.textContent = '×';
+      remove.addEventListener('mousedown', event => event.preventDefault());
+      remove.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof getPos === 'function') {
+          const pos = getPos();
+          if (typeof pos === 'number') editor.chain().focus().deleteRange({ from: pos, to: pos + 1 }).run();
+        }
+      });
+      const render = (current: typeof node) => {
+        dom.className = 'file-attachment' + (current.attrs.kind === 'image' ? ' file-attachment-image' : '');
+        dom.title = current.attrs.name;
+        link.href = current.attrs.href;
+        link.textContent = current.attrs.name;
+        remove.setAttribute('aria-label', 'Remove ' + current.attrs.name);
+        remove.title = 'Remove attachment';
+      };
+      render(node);
+      dom.append(link, remove);
+      return { dom, update(updated) {
+        if (updated.type.name !== 'fileAttachment') return false;
+        render(updated);
+        return true;
+      } };
+    };
+  }
+});
+
+function uploadEditorFile(file: File, progress: (percent: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', '/api/uploads');
+    request.upload.onprogress = event => {
+      if (event.lengthComputable) progress(Math.min(99, Math.round(event.loaded / event.total * 100)));
+    };
+    request.onerror = () => reject(new Error('Unable to reach the upload service.'));
+    request.onload = () => {
+      let data: { error?: string; attachment?: { url: string } } = {};
+      try { data = JSON.parse(request.responseText); } catch { /* Report the upload failure below. */ }
+      if (request.status < 200 || request.status >= 300 || !data.attachment?.url) {
+        reject(new Error(data.error || 'Unable to upload this file.'));
+      } else { progress(100); resolve(data.attachment.url); }
+    };
+    const form = new FormData();
+    form.append('file', file);
+    progress(0);
+    request.send(form);
+  });
+}
+
 export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?: (html: string) => void; initialContent?: string }) {
   const [attachmentDialog, setAttachmentDialog] = useState<{ imagesOnly: boolean; files: File[] } | null>(null);
   const attachmentSelection = useRef<{ from: number; to: number } | null>(null);
+  const uploadedFiles = useRef(new WeakMap<File, string>());
   const [fileHover, setFileHover] = useState(false);
   const [wordCount, setWordCount] = useState(0);
   const [mathOpen, setMathOpen] = useState(false);
@@ -214,6 +299,7 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       Highlight.configure({ multicolor: true }),
       MathNode,
       ImageNode,
+      FileAttachmentNode,
       Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
       Table.configure({ resizable: true, allowTableNodeSelection: true, HTMLAttributes: { class: 'editor-table' } }),
       ResizableTableRow,
@@ -266,21 +352,21 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
     setAttachmentDialog({ imagesOnly, files });
   }
 
-  async function insertAttachments(items: PendingAttachment[]) {
+  async function insertAttachments(items: PendingAttachment[], onProgress: (index: number, percent: number) => void) {
     if (!editor) return;
     const content: any[] = [];
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
       let url = item.url;
       if (item.file) {
-        const form = new FormData(); form.append('file', item.file);
-        const response = await fetch('/api/uploads', { method: 'POST', body: form });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || 'Unable to upload this file.');
-        url = data.attachment.url;
+        url = uploadedFiles.current.get(item.file);
+        if (!url) {
+          url = await uploadEditorFile(item.file, percent => onProgress(index, percent));
+          uploadedFiles.current.set(item.file, url);
+        } else onProgress(index, 100);
       }
       if (!url) continue;
-      if (item.file?.type.startsWith('image/')) content.push({ type: 'image', attrs: { src: url, alt: item.name, title: item.name } });
-      else content.push({ type: 'text', text: item.name, marks: [{ type: 'link', attrs: { href: url, target: '_blank' } }] }, { type: 'text', text: ' ' });
+      content.push({ type: 'fileAttachment', attrs: { href: url, name: item.name, kind: item.file?.type.startsWith('image/') ? 'image' : 'file' } });
+      content.push({ type: 'text', text: ' ' });
     }
     const chain = editor.chain().focus();
     if (attachmentSelection.current) chain.setTextSelection(attachmentSelection.current);
@@ -366,7 +452,7 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       <span className="editor-divider" />
       <button type="button" title="Add link" aria-label="Add link" onClick={openLinkEditor}><Icon name="link" size={14} /></button>
       <button type="button" title="Attach an image" aria-label="Attach an image" onClick={() => openAttachments(true)}><Icon name="image" size={14} /></button>
-      <button type="button" className="editor-attach-button" title="Add files or Google Drive attachments" aria-label="Add files or Google Drive attachments" onClick={() => openAttachments()}><Icon name="file" size={14} /><span>Add files / Drive</span></button>
+      <button type="button" className="editor-attach-button" title="Add files or Google Drive attachments" aria-label="Add files or Google Drive attachments" onClick={() => openAttachments()}><Icon name="file" size={14} /></button>
       <button type="button" title="Insert KaTeX formula" aria-label="Insert formula" onClick={() => setMathOpen(true)}>∑</button>
       <input className="editor-color-input" type="color" defaultValue="#238985" title="Text color" aria-label="Text color" onMouseDown={(event) => event.preventDefault()} onChange={(event) => editor.chain().focus().setMark('textColor', { color: event.target.value }).run()} />
       <HighlightPicker editor={editor} />

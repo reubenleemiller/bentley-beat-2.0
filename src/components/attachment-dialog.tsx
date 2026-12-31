@@ -11,7 +11,7 @@ const maxBytes = 15 * 1024 * 1024;
 
 export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initialFiles = [] }: {
   onClose: () => void;
-  onInsert: (items: PendingAttachment[]) => Promise<void>;
+  onInsert: (items: PendingAttachment[], onProgress: (index: number, percent: number) => void) => Promise<void>;
   imagesOnly?: boolean;
   initialFiles?: File[];
 }) {
@@ -20,6 +20,8 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
   const [items, setItems] = useState<PendingAttachment[]>(() => initialFiles.filter(file => types.includes(file.type) && file.size > 0 && file.size <= maxBytes && (!imagesOnly || file.type.startsWith('image/'))).map(file => ({ name: file.name, file })));
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [driveLaunching, setDriveLaunching] = useState(false);
+  const [progress, setProgress] = useState<Record<number, number>>({});
   const [error, setError] = useState(() => initialFiles.some(file => !types.includes(file.type) || !file.size || file.size > maxBytes) ? 'Some files were skipped. Use supported files up to 15 MB.' : '');
   const depth = useRef(0);
   const [previews, setPreviews] = useState<Record<string, string>>({});
@@ -46,9 +48,9 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
   }
 
   async function fromDrive() {
-    setBusy(true); setError('');
+    setBusy(true); setDriveLaunching(true); setError('');
     try {
-      const result = await pickDriveFiles();
+      const result = await pickDriveFiles(() => setDriveLaunching(false));
       if (!result) return;
       const selected: PendingAttachment[] = [];
       for (const file of result.files) {
@@ -59,12 +61,12 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
       }
       setItems(current => [...current, ...selected]);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not connect to Google Drive.'); }
-    finally { setBusy(false); }
+    finally { setDriveLaunching(false); setBusy(false); }
   }
 
   async function insert() {
-    setBusy(true); setError('');
-    try { await onInsert(items); onClose(); }
+    setBusy(true); setError(''); setProgress({});
+    try { await onInsert(items, (index, percent) => setProgress(current => ({ ...current, [index]: percent }))); onClose(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not add attachments.'); }
     finally { setBusy(false); }
   }
@@ -94,12 +96,25 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
           <button type="button" className="secondary-btn" disabled={busy} onClick={() => input.current?.click()}>Browse device</button>
           <input ref={input} type="file" hidden multiple accept={imagesOnly ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,.pdf,.doc,.docx'} onChange={event => { addFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
         </div>
-        <button type="button" className="attachment-drive" disabled={busy || !driveConfigured} onClick={() => void fromDrive()}><span className="drive-mark" aria-hidden="true">▲</span><span><strong>Upload from Google Drive</strong><small>{driveConfigured ? 'Select files from your Drive' : 'Not configured for this site'}</small></span></button>
+        <button type="button" className={'attachment-drive' + (driveLaunching ? ' is-launching' : '')} disabled={busy || !driveConfigured} onClick={() => void fromDrive()} aria-busy={driveLaunching} aria-label={driveLaunching ? 'Opening Google Drive' : 'Upload from Google Drive'}>
+          {driveLaunching ? <span className="google-button-spinner" aria-hidden="true" /> : <svg className="drive-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path fill="#00AC47" d="M8 2h8L8 16H0z" />
+            <path fill="#FFBA00" d="M8 2h8l8 14h-8z" />
+            <path fill="#2684FC" d="M0 16h24l-4 7H4z" />
+            <path fill="#00832D" d="M0 16h8l-4 7z" />
+            <path fill="#0066DA" d="M16 16h8l-4 7z" />
+          </svg>}
+          {!driveLaunching && <span><strong>Upload from Google Drive</strong><small>{driveConfigured ? 'Select files from your Drive' : 'Not configured for this site'}</small></span>}
+        </button>
         <p className="attachment-note">Drive access is optional. After you select a file, the app reads its details and may copy it into the message. Staff with access to the message can see the copy or link. Read the <a href="/privacy-policy.html" target="_blank" rel="noopener noreferrer">privacy policy</a>.</p>
         {!imagesOnly && <p className="attachment-note">Large or unsupported Drive files are added as links. Recipients need access to the original file.</p>}
         {!!items.length && <div className="attachment-list" aria-label="Selected files">{items.map((item, index) => <div className="attachment-row" key={index}>
           {previews[index] ? <img src={previews[index]} alt="" /> : <Icon name="file" size={18} />}
-          <span>{item.name}<small>{item.url ? 'Drive link' : item.file ? Math.max(1, Math.round(item.file.size / 1024)) + ' KB' : ''}</small></span>
+          <span>{item.name}<small>{item.url ? 'Drive link' : item.file ? Math.max(1, Math.round(item.file.size / 1024)) + ' KB' : ''}</small>
+            {progress[index] !== undefined && <span className="attachment-progress" role="progressbar" aria-label={'Upload ' + item.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress[index]}>
+              <span style={{ width: progress[index] + '%' }} />
+            </span>}
+          </span>
           <button type="button" aria-label={'Remove ' + item.name} disabled={busy} onClick={() => setItems(current => current.filter((_, i) => i !== index))}>×</button>
         </div>)}</div>}
         {error && <p className="editor-upload-error" role="status">{error}</p>}

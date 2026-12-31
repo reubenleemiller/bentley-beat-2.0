@@ -16,6 +16,6 @@ export function LegalLinks({ className = "" }: { className?: string }) {
 
 export function AdditionalLegalFooter() {
   const pathname = usePathname();
-  if (pathname === "/" || pathname === "/login" || pathname === "/privacy-policy.html" || pathname === "/terms-and-conditions.html") return null;
+  if (["/", "/login", "/about.html", "/privacy-policy.html", "/terms-and-conditions.html"].includes(pathname)) return null;
   return <LegalLinks className="standalone-legal-links" />;
 }

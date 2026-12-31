@@ -20,10 +20,15 @@ function loadScript(url: string) {
 
 export const driveConfigured = Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && process.env.NEXT_PUBLIC_GOOGLE_API_KEY && process.env.NEXT_PUBLIC_GOOGLE_PROJECT_NUMBER);
 
-export async function pickDriveFiles(): Promise<{ files: DriveFile[]; token: string } | null> {
+export async function pickDriveFiles(onPickerVisible?: () => void): Promise<{ files: DriveFile[]; token: string } | null> {
   if (!driveConfigured) throw new Error('Google Drive is not configured for this site.');
   const win = window as PickerWindow;
-  await Promise.all([loadScript('https://apis.google.com/js/api.js'), loadScript('https://accounts.google.com/gsi/client')]);
+  // Keep the button's loading animation visible before opening Google.
+  await Promise.all([
+    loadScript('https://apis.google.com/js/api.js'),
+    loadScript('https://accounts.google.com/gsi/client'),
+    new Promise<void>(resolve => window.setTimeout(resolve, 1000))
+  ]);
   await new Promise<void>((resolve, reject) => win.gapi.load('picker', { callback: resolve, onerror: () => reject(new Error('Could not open Google Picker.')) }));
   const token = await new Promise<string>((resolve, reject) => {
     const client = win.google.accounts.oauth2.initTokenClient({
@@ -47,6 +52,7 @@ export async function pickDriveFiles(): Promise<{ files: DriveFile[]; token: str
         else if (data.action === picker.Action.CANCEL) { instance.setVisible(false); resolve(null); }
       }).build();
     instance.setVisible(true);
+    onPickerVisible?.();
   });
   if (!ids) return null;
   const files = await Promise.all(ids.map(async id => {
