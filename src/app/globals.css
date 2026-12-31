@@ -4956,8 +4956,38 @@ select.form-input {
 .preferences-profile-details dl > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 8px; }
 .preferences-profile-details dt { color: var(--muted); font-size: .85rem; }
 .preferences-profile-details dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.google-account-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  max-width: 760px;
+  margin: 18px auto;
+  padding: 14px 20px 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.google-account-settings > div:first-child { min-width: 180px; flex: 1; }
+.google-account-settings h3 { margin: 0; color: var(--navy); font-size: 13px; }
+.google-account-settings p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+.google-account-settings .google-account-help,
+.google-account-settings .auth-error,
+.google-account-settings .auth-notice { flex-basis: 100%; margin: 0; }
+.google-account-settings p.auth-error { color: #b9533e; }
+.google-account-settings p.auth-notice { color: #26716d; }
+.google-account-button { min-width: 190px; min-height: 40px; }
+.google-account-button.is-busy { opacity: .55; pointer-events: none; }
+.preferences-profile .google-account-settings {
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 10px 10px;
+}
 @media (max-width: 480px) {
   .preferences-profile-details { align-items: flex-start; flex-direction: column; }
+  .google-account-settings { align-items: flex-start; flex-direction: column; }
 }
 .attachment-row {
   background: var(--teal-soft);

@@ -17,6 +17,7 @@ import { FullPageLoader } from "@/components/loading";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { ThreadChat } from "@/components/thread-chat";
 import { PushNotificationSettings } from "@/components/push-notification-settings";
+import { GoogleAccountSettings } from "@/components/google-account-settings";
 import { Board, Post } from "@/lib/types";
 import {
   clearLocalCopy,
@@ -2362,10 +2363,13 @@ function Preferences({
           <span className="profile-avatar-large">{user.avatarUrl ? <img src={user.avatarUrl} alt="" /> : initials(user.name)}</span>
           <dl>
             <div><dt>Name</dt><dd>{user.name}</dd></div>
+            <div><dt>First name</dt><dd>{user.firstName || user.name.split(/\s+/)[0]}</dd></div>
+            <div><dt>Last name</dt><dd>{user.lastName || user.name.split(/\s+/).slice(1).join(" ") || "—"}</dd></div>
             <div><dt>School email</dt><dd>{user.email}</dd></div>
             <div><dt>Role</dt><dd>{user.staffRole || (user.role === "admin" ? "Administrator" : "Teacher")}</dd></div>
           </dl>
         </div>
+        <GoogleAccountSettings />
       </section>}
       {user && <PushNotificationSettings notify={notify} />}
       <div className="panel" style={{ maxWidth: 760 }}>
