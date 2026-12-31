@@ -59,10 +59,10 @@ export function ProfileMenu({
           close();
         }}
       >
-        <Icon name="settings" size={14} /> Preferences
+        <Icon name="preferences" size={14} /> Preferences
       </button>
       <button onClick={logout}>
-        <Icon name="user" size={14} /> Sign out
+        <Icon name="signout" size={14} /> Sign out
       </button>
     </div>
   );

@@ -1,6 +1,9 @@
 "use client";
 
+import { Icon } from "./icons";
+
 import { FormEvent, useEffect, useState } from "react";
+import { SyncOfflineButton } from "@/components/sync-offline-button";
 import {
   changeLocalPin,
   clearDownloadedWorkspace,
@@ -9,7 +12,6 @@ import {
   listOfflineProfiles,
 } from "@/lib/offline-storage";
 import {
-  syncOfflineChanges,
   warmOfflineWorkspace,
 } from "@/lib/offline-runtime";
 
@@ -30,7 +32,6 @@ export function OfflineProfileSettings({ profile }: Props) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
-  const [syncProgress, setSyncProgress] = useState<number | null>(null);
   const [removeMode, setRemoveMode] = useState<"downloaded" | "disabled" | null>(null);
 
   useEffect(() => {
@@ -141,40 +142,6 @@ export function OfflineProfileSettings({ profile }: Props) {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to update the PIN.");
     } finally {
-      setBusy(false);
-    }
-  }
-
-  async function syncNow() {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    setSyncProgress(0);
-    try {
-      const sync = syncOfflineChanges(profile.id);
-      for (let progress = 1; progress <= 100; progress += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 10));
-        setSyncProgress(progress);
-      }
-      const result = await sync;
-      if (result.state === "complete") {
-        setSyncProgress(100);
-        setMessage(result.total
-          ? "Workspace synced."
-          : "Your workspace is already up to date.");
-      } else if (result.state === "waiting") {
-        setMessage("Connect to the internet to sync your workspace.");
-      } else if (result.state === "sign-in-required") {
-        setMessage("Sign in to the same account to sync your workspace.");
-      } else if (result.state === "busy") {
-        setMessage("A workspace sync is already in progress.");
-      } else {
-        setError("A saved change could not be synced. Review the pending changes and try again.");
-      }
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to start offline sync.");
-    } finally {
-      setSyncProgress(null);
       setBusy(false);
     }
   }
@@ -307,9 +274,7 @@ export function OfflineProfileSettings({ profile }: Props) {
           <button className="secondary-btn offline-download-action" disabled={busy || downloaded} onClick={() => void downloadWorkspace()}>
             {downloaded ? "Local workspace downloaded" : "Download local workspace"}
           </button>
-          <button className="secondary-btn" disabled={busy} onClick={() => void syncNow()}>
-            Sync workspace
-          </button>
+          <SyncOfflineButton userId={profile.id} disabled={busy} />
           <button className="secondary-btn danger-action" disabled={busy} onClick={() => setRemoveMode("downloaded")}>
             Remove local copy
           </button>
@@ -336,26 +301,10 @@ export function OfflineProfileSettings({ profile }: Props) {
         </section>
       </div>
     )}
-    {syncProgress !== null && (
-      <div className="modal-backdrop offline-sync-modal" role="presentation">
-        <section className="modal" role="dialog" aria-modal="true" aria-labelledby="offline-sync-title">
-          <div className="modal-header"><div><h2 id="offline-sync-title">Syncing your workspace</h2></div></div>
-          <div className="modal-body">
-            <div className="offline-download-circle" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={syncProgress}>
-              <svg viewBox="0 0 120 120" aria-hidden="true">
-                <circle className="offline-download-circle-track" cx="60" cy="60" r="52" />
-                <circle className="offline-download-circle-value" cx="60" cy="60" r="52" style={{ strokeDashoffset: 327 - (327 * syncProgress) / 100 }} />
-              </svg>
-              <span><strong>{syncProgress}</strong>%</span>
-            </div>
-          </div>
-        </section>
-      </div>
-    )}
     {removeMode && (
       <div className="modal-backdrop" role="presentation">
         <section className="modal" role="dialog" aria-modal="true" aria-labelledby="offline-remove-title">
-          <div className="modal-header"><div><h2 id="offline-remove-title">{removeMode === "downloaded" ? "Remove downloaded workspace?" : "Disable local copy?"}</h2><p>{pendingCount} pending change(s) saved on this device will also be removed.</p></div><button className="modal-close" disabled={busy} onClick={() => setRemoveMode(null)} aria-label="Dismiss">×</button></div>
+          <div className="modal-header"><div><h2 id="offline-remove-title">{removeMode === "downloaded" ? "Remove downloaded workspace?" : "Disable local copy?"}</h2><p>{pendingCount} pending change(s) saved on this device will also be removed.</p></div><button className="modal-close" disabled={busy} onClick={() => setRemoveMode(null)} aria-label="Dismiss"><Icon name="close" size={14} /></button></div>
           <div className="modal-body"><p>{removeMode === "downloaded" ? "This clears all downloaded workspace data and queued changes. Your PIN stays saved, and you can download a new local workspace immediately." : "This clears the encrypted workspace and disables local-copy access. Your saved PIN remains on this device, and your online account is unchanged."}</p></div>
           <div className="modal-footer"><button className="secondary-btn" disabled={busy} onClick={() => setRemoveMode(null)}>Cancel</button><button className="secondary-btn danger-action" disabled={busy} onClick={() => void (removeMode === "downloaded" ? removeDownloadedCopy() : disable())}>{removeMode === "downloaded" ? "Remove downloaded data" : "Disable local copy"}</button></div>
         </section>

@@ -7,6 +7,9 @@ import { WorkspaceTopbar } from "@/components/workspace-topbar";
 import { useSearchProgress } from "@/components/search-progress";
 import { ProfileMenu, NotificationDrawer } from "@/components/workspace-header-menus";
 import { RichHtml } from "@/components/rich-html";
+import { SyncOfflineButton } from "@/components/sync-offline-button";
+import { DraftSaveStatus, useWorkspaceDrafts, type DraftInput } from "@/components/use-workspace-drafts";
+import type { WorkspaceDraft } from "@/lib/workspace-drafts";
 import {
   SiteBrand,
   useSiteSettings,
@@ -100,6 +103,8 @@ function PendingSyncBadge() {
 export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
   const site = useSiteSettings(offline?.siteSettings, !offline);
   const [user, setUser] = useState<User | null>(null);
+  const { drafts, updateDraft, removeDraft } = useWorkspaceDrafts(user?.id);
+  const [activeDraft, setActiveDraft] = useState<WorkspaceDraft | null>(null);
   const [boards, setBoards] = useState<Board[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [schoolYears, setSchoolYears] = useState<SchoolYear[]>([]);
@@ -154,7 +159,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
             !board.schoolYearId || board.schoolYearId === selectedYearId,
         );
   const selectedPosts = posts.filter(
-    (post) => post.boardId === selectedBoardId,
+    (post) => post.boardId === selectedBoardId && post.status !== "draft",
   );
   const filteredPosts = boardSearch.trim()
     ? selectedPosts
@@ -166,7 +171,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
     : selectedPosts;
   const activity = useMemo<Activity[]>(
     () =>
-      posts.slice(0, 8).map((post) => {
+      posts.filter(post => post.status !== "draft").slice(0, 8).map((post) => {
         const board = boards.find((item) => item.id === post.boardId);
         return {
           ...post,
@@ -327,6 +332,15 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
       .catch(() => setToast("Unable to load your workspace data"))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!offline) return;
+    const refresh = () => {
+      void loadWorkspace().catch(() => setToast("Unable to refresh your workspace data"));
+    };
+    window.addEventListener("offline-workspace-refreshed", refresh);
+    return () => window.removeEventListener("offline-workspace-refreshed", refresh);
+  }, [offline]);
 
   useEffect(() => {
     if (loading || !user || initialNavigationHandled.current) return;
@@ -568,6 +582,21 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
       if (requestId === searchRequest.current) setSearchLoading(false);
     }
   }
+  function openDraft(draft: WorkspaceDraft) {
+    if (draft.kind === "board") {
+      setActiveDraft(draft);
+      setShowBoardComposer(true);
+    } else if (draft.kind === "post" && draft.boardId) {
+      if (draft.postId) openBoard(draft.boardId, draft.postId);
+      else {
+        setActiveDraft(draft);
+        setSelectedBoardId(draft.boardId);
+        setShowComposer(true);
+      }
+    } else if (draft.kind === "reply" && draft.boardId && draft.postId) {
+      openBoard(draft.boardId, draft.postId);
+    }
+  }
   function openBoard(boardId: string, postId?: string) {
     setSelectedBoardId(boardId);
     setHighlightPostId(postId || "");
@@ -647,11 +676,12 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
     const data = await response.json();
     if (!response.ok) {
       notify(data.error || "Unable to save post");
-      return;
+      throw new Error(data.error || "Unable to save post.");
     }
     if (status === "published")
       setPosts((current) => [mapPost(data.post), ...current]);
     setShowComposer(false);
+    setActiveDraft(null);
     notify(data.queued
       ? "Your post is saved on this device and will sync when online"
       : status === "published"
@@ -672,9 +702,10 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
     const data = await response.json();
     if (!response.ok) {
       notify(data.error || "Unable to create board");
-      return;
+      throw new Error(data.error || "Unable to create board.");
     }
     setShowBoardComposer(false);
+    setActiveDraft(null);
     if (data.queued) {
       setBoards((current) => [data.board, ...current.filter((item) => item.id !== data.board.id)]);
       setSelectedBoardId(data.board.id);
@@ -682,7 +713,11 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
       notify("Message board saved locally and queued to sync");
       return;
     }
-    await loadWorkspace();
+    try {
+      await loadWorkspace();
+    } catch {
+      notify("Board created. Refresh the workspace to see the latest changes.");
+    }
     setSelectedBoardId(data.board.id);
     setView("boards");
     notify("Message board created");
@@ -814,7 +849,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
             onProfile={() => { setShowProfile(current => !current); setShowNotifications(false); }}
             userName={user.name}
             avatarUrl={user.avatarUrl}
-            extraStatus={offline && pendingOfflineIds.length > 0 ? <span className="status-pill offline-change-badge">{pendingOfflineIds.length} waiting to sync</span> : null}
+            extraStatus={offline ? <><SyncOfflineButton userId={user.id} />{pendingOfflineIds.length > 0 && <span className="status-pill offline-change-badge">{pendingOfflineIds.length} waiting to sync</span>}</> : null}
           >
             {showProfile && (
               <ProfileMenu user={user} setView={setView} logout={logout} close={() => setShowProfile(false)} offline={Boolean(offline)} openOfflineProfile={offline?.openProfile} />
@@ -837,6 +872,9 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
           )}
           {view === "home" && (
             <Dashboard
+              drafts={drafts}
+              onOpenDraft={openDraft}
+              onRemoveDraft={removeDraft}
               site={site}
               user={user}
               boards={visibleBoards}
@@ -870,6 +908,9 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
           )}
           {view === "boards" && selectedBoard && (
             <BoardView
+              drafts={drafts}
+              updateDraft={updateDraft}
+              removeDraft={removeDraft}
               user={user}
               board={selectedBoard}
               posts={filteredPosts}
@@ -936,14 +977,22 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
         {showComposer && selectedBoard && (
           <Composer
             board={selectedBoard}
-            close={() => setShowComposer(false)}
+            initialDraft={activeDraft?.kind === "post" ? activeDraft : undefined}
+            drafts={drafts}
+            updateDraft={updateDraft}
+            removeDraft={removeDraft}
+            close={() => { setShowComposer(false); setActiveDraft(null); }}
             save={savePost}
           />
         )}
         {showBoardComposer && (
           <BoardComposer
             years={schoolYears}
-            close={() => setShowBoardComposer(false)}
+            initialDraft={activeDraft?.kind === "board" ? activeDraft : undefined}
+            drafts={drafts}
+            updateDraft={updateDraft}
+            removeDraft={removeDraft}
+            close={() => { setShowBoardComposer(false); setActiveDraft(null); }}
             save={createBoard}
           />
         )}
@@ -980,7 +1029,7 @@ export function StaffroomApp({ offline }: StaffroomAppProps = {}) {
                 onClick={() => void confirmLogout(false)}
                 aria-label="Keep local copy and sign out"
               >
-                ×
+                <Icon name="close" size={14} />
               </button>
             </div>
             <div className="modal-body">
@@ -1101,7 +1150,7 @@ function Sidebar({
         </p>
         {user.role === "admin" && (
           <NavItem
-            icon="settings"
+            icon="admin"
             label="Admin console"
             onClick={() => {
               setShowMobileNav(false);
@@ -1120,7 +1169,7 @@ function Sidebar({
           onClick={() => navigateToView("archive")}
         />
         <NavItem
-          icon="settings"
+          icon="preferences"
           label="Preferences"
           active={view === "settings"}
           onClick={() => navigateToView("settings")}
@@ -1158,7 +1207,7 @@ function Sidebar({
             title="Sign out"
             onClick={logout}
           >
-            ↪
+            <Icon name="signout" size={14} />
           </button>
         </div>
       </div>
@@ -1191,10 +1240,10 @@ function Sidebar({
               setShowProfileMenu(false);
             }}
           >
-            <Icon name="settings" size={14} /> Preferences
+            <Icon name="preferences" size={14} /> Preferences
           </button>
           <button onClick={logout}>
-            <Icon name="user" size={14} /> Sign out
+            <Icon name="signout" size={14} /> Sign out
           </button>
         </div>
       )}
@@ -1424,6 +1473,9 @@ function escapeSearchTerm(value: string) {
 }
 
 function Dashboard({
+  drafts,
+  onOpenDraft,
+  onRemoveDraft,
   site,
   user,
   boards,
@@ -1439,6 +1491,9 @@ function Dashboard({
   onNewPost,
   onNewBoard,
 }: {
+  drafts: WorkspaceDraft[];
+  onOpenDraft: (draft: WorkspaceDraft) => void;
+  onRemoveDraft: (id: string) => Promise<void>;
   site: SiteSettings;
   user: User;
   boards: Board[];
@@ -1455,6 +1510,8 @@ function Dashboard({
   onNewBoard: () => void;
 }) {
   const subscribed = boards.filter((board) => board.subscribed);
+  const [deletingDraft, setDeletingDraft] = useState<WorkspaceDraft | null>(null);
+  const [deletingDraftBusy, setDeletingDraftBusy] = useState(false);
   const available = boards.filter((board) => !board.subscribed);
   const unread = boards.reduce((total, board) => total + board.unread, 0);
   return (
@@ -1463,7 +1520,7 @@ function Dashboard({
         <div>
           <p className="eyebrow">Your staff workspace</p>
           <h1>
-            Welcome, {firstName(user.name)} <span aria-hidden="true">✦</span>
+            Welcome, {firstName(user.name)}
           </h1>
           <p>
             {boards.length
@@ -1540,6 +1597,26 @@ function Dashboard({
           onClick={onOpenProfile}
         />
       </div>
+      {drafts.length > 0 && <section className="workspace-drafts-panel" aria-label="Your drafts">
+        <div><h2>Your drafts</h2><p>Only visible to your account until published.</p></div>
+        <div className="workspace-draft-list">{drafts.map(draft => <div className="workspace-draft-row" key={draft.id}>
+          <button type="button" className="workspace-draft-open" onClick={() => onOpenDraft(draft)}>
+            <Icon name={draft.kind === "board" ? "boards" : draft.kind === "reply" ? "message" : "file"} size={16} />
+            <span><strong>{draft.title || "Untitled " + draft.kind}</strong><small>{draft.kind} · {new Date(draft.updatedAt).toLocaleDateString()}</small></span>
+          </button>
+          <DraftSaveStatus draft={draft} />
+          <button type="button" className="secondary-btn" onClick={() => setDeletingDraft(draft)}>Delete</button>
+        </div>)}</div>
+      </section>}
+      {deletingDraft && <ConfirmModal title="Delete draft?" message={`“${deletingDraft.title || "Untitled draft"}” will be deleted.`}
+        confirmLabel="Delete draft" busy={deletingDraftBusy} onCancel={() => setDeletingDraft(null)}
+        onConfirm={() => {
+          setDeletingDraftBusy(true);
+          void onRemoveDraft(deletingDraft.id).finally(() => {
+            setDeletingDraftBusy(false);
+            setDeletingDraft(null);
+          });
+        }} />}
       <div className="dashboard-grid">
         <div>
           <Panel
@@ -1844,6 +1921,9 @@ function BoardDirectory({
 }
 
 function BoardView({
+  drafts,
+  updateDraft,
+  removeDraft,
   user,
   board,
   posts,
@@ -1859,6 +1939,9 @@ function BoardView({
   onSettings,
   pendingIds,
 }: {
+  drafts: WorkspaceDraft[];
+  updateDraft: (draft: DraftInput) => void;
+  removeDraft: (id: string) => void;
   user: User;
   board: Board;
   posts: Post[];
@@ -1956,6 +2039,10 @@ function BoardView({
           {posts.map((post) => (
             <PostCard
               key={post.id}
+              replyDraft={drafts.find(draft => draft.kind === "reply" && draft.postId === post.id)}
+              editDraft={drafts.find(draft => draft.kind === "post" && draft.postId === post.id)}
+              updateDraft={updateDraft}
+              removeDraft={removeDraft}
               post={post}
               searchQuery={search}
               highlighted={post.id === highlightPostId}
@@ -2003,6 +2090,10 @@ function BoardView({
 }
 function PostCard({
   post,
+  replyDraft,
+  editDraft,
+  updateDraft,
+  removeDraft,
   searchQuery,
   bookmarked,
   canManage,
@@ -2012,6 +2103,10 @@ function PostCard({
   onDelete,
 }: {
   post: Post;
+  replyDraft?: WorkspaceDraft;
+  editDraft?: WorkspaceDraft;
+  updateDraft: (draft: DraftInput) => void;
+  removeDraft: (id: string) => void;
   searchQuery?: string;
   bookmarked: boolean;
   canManage: boolean;
@@ -2027,6 +2122,25 @@ function PostCard({
   const [body, setBody] = useState(post.contentHtml || `<p>${post.body}</p>`);
   const [displayTitle, setDisplayTitle] = useState(post.title);
   const [displayBody, setDisplayBody] = useState(post.contentHtml || `<p>${post.body}</p>`);
+  const editDraftId = useRef<string | undefined>(editDraft?.id);
+  function startEdit() {
+    editDraftId.current = editDraft?.id;
+    setTitle(editDraft?.title || displayTitle);
+    setBody(editDraft?.body || displayBody);
+    setEditing(true);
+  }
+  useEffect(() => {
+    if (highlighted && editDraft && canManage) {
+      editDraftId.current = editDraft.id;
+      setTitle(editDraft.title);
+      setBody(editDraft.body);
+      setEditing(true);
+    }
+  }, [highlighted, editDraft?.id, canManage]);
+  function persistEdit(nextTitle: string, nextBody: string) {
+    editDraftId.current ||= crypto.randomUUID();
+    updateDraft({ id: editDraftId.current, kind: "post", boardId: post.boardId, postId: post.id, title: nextTitle, body: nextBody });
+  }
   async function handleBookmark() {
     const response = await fetch(`/api/posts/${post.id}/bookmark`, {
       method: bookmarked ? "DELETE" : "POST",
@@ -2056,6 +2170,8 @@ function PostCard({
         setDisplayTitle(title);
         setDisplayBody(body);
         setEditing(false);
+        if (editDraftId.current) removeDraft(editDraftId.current);
+        editDraftId.current = undefined;
       }
     } finally {
       setSaving(false);
@@ -2114,7 +2230,7 @@ function PostCard({
           </button>
           {canManage && (
             <>
-              <button onClick={() => setEditing(true)}>Edit</button>
+              <button onClick={startEdit}>Edit</button>
               <button
                 className={`danger-action ${deleting ? "button-loading" : ""}`}
                 onClick={handleDelete}
@@ -2126,7 +2242,8 @@ function PostCard({
             </>
           )}
         </div>
-        <ThreadChat postId={post.id} initialReplyCount={post.replies} />
+        <ThreadChat postId={post.id} boardId={post.boardId} postTitle={post.title} initialReplyCount={post.replies}
+          draft={replyDraft} updateDraft={updateDraft} removeDraft={removeDraft} openDraft={highlighted} />
       </article>
       {editing && (
         <div className="modal-backdrop">
@@ -2146,10 +2263,11 @@ function PostCard({
                 <input
                   className="form-input"
                   value={title}
-                  onChange={(event) => setTitle(event.target.value)}
+                  onChange={(event) => { setTitle(event.target.value); persistEdit(event.target.value, body); }}
                 />
               </div>
-              <RichEditor initialContent={body} onChange={setBody} />
+              <RichEditor initialContent={body} autosave saveStatus={editDraft?.sync}
+                onChange={value => { setBody(value); persistEdit(title, value); }} />
             </div>
             <div className="modal-footer">
               <button
@@ -2483,10 +2601,18 @@ function Preferences({
 }
 function Composer({
   board,
+  initialDraft,
+  drafts,
+  updateDraft,
+  removeDraft,
   close,
   save,
 }: {
   board: Board;
+  initialDraft?: WorkspaceDraft;
+  drafts: WorkspaceDraft[];
+  updateDraft: (draft: DraftInput) => void;
+  removeDraft: (id: string) => void;
   close: () => void;
   save: (
     title: string,
@@ -2494,14 +2620,25 @@ function Composer({
     status: "draft" | "published",
   ) => Promise<void>;
 }) {
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+  const [draftId] = useState(() => initialDraft?.id || crypto.randomUUID());
+  const [title, setTitle] = useState(initialDraft?.title || "");
+  const [body, setBody] = useState(initialDraft?.body || "");
+  const [error, setError] = useState("");
   const [pendingAction, setPendingAction] = useState<"draft" | "published" | null>(null);
+  function persist(nextTitle: string, nextBody: string) {
+    if (nextTitle.trim() || nextBody.replace(/<[^>]*>/g, "").trim())
+      updateDraft({ id: draftId, kind: "post", boardId: board.id, title: nextTitle, body: nextBody });
+  }
   async function submit(status: "draft" | "published") {
+    if (status === "draft") { persist(title, body); close(); return; }
     if (!title.trim() || !body.replace(/<[^>]*>/g, "").trim()) return;
     setPendingAction(status);
+    setError("");
     try {
       await save(title, body, status);
+      removeDraft(draftId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to publish post.");
     } finally {
       setPendingAction(null);
     }
@@ -2532,15 +2669,18 @@ function Composer({
               id="post-title"
               className="form-input"
               value={title}
-              onChange={(event) => setTitle(event.target.value)}
+              onChange={(event) => { setTitle(event.target.value); persist(event.target.value, body); }}
               placeholder="Give your post a clear title"
               autoFocus
             />
           </div>
           <div className="form-group">
             <label className="form-label">Message</label>
-            <RichEditor onChange={setBody} />
+            <RichEditor initialContent={initialDraft?.body || "<p></p>"} autosave
+              saveStatus={drafts.find(item => item.id === draftId)?.sync}
+              onChange={value => { setBody(value); persist(title, value); }} />
           </div>
+          {error && <p className="auth-error" role="alert">{error}</p>}
           <div className="editor-notice">
             <Icon name="bell" size={13} /> {board.subscribers} subscribed
             members will be notified according to their preferences.
@@ -2549,7 +2689,7 @@ function Composer({
         <div className="modal-footer">
           <button
             className={`secondary-btn ${pendingAction === "draft" ? "button-loading" : ""}`}
-            disabled={Boolean(pendingAction)}
+            disabled={Boolean(pendingAction) || (!title.trim() && !body.replace(/<[^>]*>/g, "").trim())}
             onClick={() => submit("draft")}
           >
             <span className="button-label">Save draft</span>
@@ -2574,10 +2714,18 @@ function Composer({
 }
 function BoardComposer({
   years,
+  initialDraft,
+  drafts,
+  updateDraft,
+  removeDraft,
   close,
   save,
 }: {
   years: SchoolYear[];
+  initialDraft?: WorkspaceDraft;
+  drafts: WorkspaceDraft[];
+  updateDraft: (draft: DraftInput) => void;
+  removeDraft: (id: string) => void;
   close: () => void;
   save: (input: {
     name: string;
@@ -2586,19 +2734,29 @@ function BoardComposer({
     schoolYearId: string;
   }) => Promise<void>;
 }) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("<p></p>");
-  const [category, setCategory] = useState("Community");
+  const [draftId] = useState(() => initialDraft?.id || crypto.randomUUID());
+  const [name, setName] = useState(initialDraft?.title || "");
+  const [description, setDescription] = useState(initialDraft?.body || "<p></p>");
+  const [category, setCategory] = useState(initialDraft?.category || "Community");
   const [schoolYearId, setSchoolYearId] = useState(
-    years.find((year) => !year.archived)?.id || "current",
+    initialDraft?.schoolYearId || years.find((year) => !year.archived)?.id || "current",
   );
   const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  function persist(title: string, body: string, nextCategory = category, year = schoolYearId) {
+    if (title.trim() || body.replace(/<[^>]*>/g, "").trim())
+      updateDraft({ id: draftId, kind: "board", title, body, category: nextCategory, schoolYearId: year });
+  }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!name.trim() || !description.replace(/<[^>]*>/g, "").trim()) return;
     setBusy(true);
+    setSubmitError("");
     try {
       await save({ name, description, category, schoolYearId });
+      removeDraft(draftId);
+    } catch {
+      setSubmitError("Unable to create the board. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -2611,7 +2769,7 @@ function BoardComposer({
             <h2>Create a message board</h2>
             <p>You will own this board and can manage it later.</p>
           </div>
-          <button type="button" className="modal-close" onClick={close}>
+          <button type="button" className="modal-close" onClick={close} disabled={busy} aria-label="Close board composer">
             <Icon name="close" size={18} />
           </button>
         </div>
@@ -2624,7 +2782,7 @@ function BoardComposer({
               id="board-name"
               className="form-input"
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => { setName(event.target.value); persist(event.target.value, description); }}
               placeholder="e.g. Grade 6 Planning"
               minLength={2}
               required
@@ -2635,7 +2793,9 @@ function BoardComposer({
             <label className="form-label">Description</label>
             <RichEditor
               initialContent={description}
-              onChange={setDescription}
+              autosave
+              saveStatus={drafts.find(item => item.id === draftId)?.sync}
+              onChange={value => { setDescription(value); persist(name, value); }}
             />
           </div>
           <div className="form-grid">
@@ -2647,7 +2807,7 @@ function BoardComposer({
                 id="board-category"
                 className="form-input"
                 value={category}
-                onChange={(event) => setCategory(event.target.value)}
+                onChange={(event) => { setCategory(event.target.value); persist(name, description, event.target.value); }}
               />
             </div>
             <div className="form-group">
@@ -2658,7 +2818,7 @@ function BoardComposer({
                 id="board-year"
                 className="form-input"
                 value={schoolYearId}
-                onChange={(event) => setSchoolYearId(event.target.value)}
+                onChange={(event) => { setSchoolYearId(event.target.value); persist(name, description, category, event.target.value); }}
               >
                 {years
                   .filter((year) => !year.archived)
@@ -2673,6 +2833,7 @@ function BoardComposer({
           </div>
         </div>
         <div className="modal-footer">
+          {submitError && <p className="auth-error" role="alert">{submitError}</p>}
           <button
             type="button"
             className="secondary-btn"
@@ -2681,18 +2842,20 @@ function BoardComposer({
           >
             Cancel
           </button>
+          <button type="button" className="secondary-btn" disabled={busy || (!name.trim() && !description.replace(/<[^>]*>/g, "").trim())}
+            onClick={() => { persist(name, description); close(); }}>Save draft</button>
           <button
-            className={`primary-btn ${busy ? "button-loading" : ""}`}
+            className="primary-btn"
+            aria-busy={busy}
+            aria-label="Create board"
             disabled={
               busy ||
               !name.trim() ||
               !description.replace(/<[^>]*>/g, "").trim()
             }
           >
-            <span className="button-label">
-              <Icon name="plus" size={13} /> Create board
-            </span>
-            {busy && <Spinner />}
+            {busy ? <span className="board-create-spinner" aria-hidden="true"><Icon name="spinner" size={18} /></span> :
+              <><Icon name="plus" size={13} /> Create board</>}
           </button>
         </div>
       </form>
@@ -2738,6 +2901,7 @@ function mapPost(raw: any): Post {
     : new Date(raw.createdAt);
   return {
     id: raw.id,
+    status: raw.status,
     boardId: raw.boardId,
     authorId: raw.authorId,
     title: raw.title,

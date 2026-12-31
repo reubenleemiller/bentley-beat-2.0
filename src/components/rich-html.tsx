@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import katex from 'katex';
+import { withMaterialDownloadLinks } from './material-preview';
 
 export function RichHtml({ html, className }: { html: string; className?: string }) {
   const contentRef = useRef<HTMLDivElement>(null);
@@ -12,5 +13,5 @@ export function RichHtml({ html, className }: { html: string; className?: string
     });
   }, [html]);
 
-  return <div ref={contentRef} className={className} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div ref={contentRef} className={className} dangerouslySetInnerHTML={{ __html: withMaterialDownloadLinks(html) }} />;
 }

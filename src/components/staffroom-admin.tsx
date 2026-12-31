@@ -810,7 +810,7 @@ function AdminProfileMenu({
         <Icon name="home" size={14} /> Back to workspace
       </button>
       <button onClick={() => navigate(() => void logout())}>
-        <Icon name="user" size={14} /> Sign out
+        <Icon name="signout" size={14} /> Sign out
       </button>
       <button className="profile-menu-dismiss" onClick={close}>
         Close
@@ -964,7 +964,7 @@ function InviteForm({
                   )
                 }
               >
-                ×
+                <Icon name="close" size={14} />
               </button>
             </span>
           ))}

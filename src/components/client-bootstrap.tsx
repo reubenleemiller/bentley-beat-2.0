@@ -1,6 +1,9 @@
 "use client";
 
+import { Icon } from "./icons";
+
 import { useLayoutEffect, useState } from "react";
+import { MaterialPreviewHost } from "@/components/material-preview";
 import {
   cachePendingResponses,
   currentOfflineUser,
@@ -67,10 +70,11 @@ export function ClientBootstrap() {
 
   return (
     <>
+      <MaterialPreviewHost />
       {syncMessage && (
         <div className="offline-sync-notice" role="status">
           <span>{syncMessage}</span>
-          <button type="button" onClick={() => setSyncMessage("")} aria-label="Dismiss">×</button>
+          <button type="button" onClick={() => setSyncMessage("")} aria-label="Dismiss"><Icon name="close" size={14} /></button>
         </div>
       )}
     </>

@@ -23,6 +23,7 @@ export type Board = {
 
 export type Post = {
   id: string;
+  status?: "draft" | "published";
   boardId: string;
   authorId?: string;
   title: string;

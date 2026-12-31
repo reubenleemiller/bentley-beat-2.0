@@ -11,11 +11,21 @@ export const attachmentTypes: readonly string[] = [
   'image/jpeg', 'image/png', 'image/webp', 'application/pdf', ...Object.values(officeTypes)
 ];
 
-// Some browsers leave the MIME type blank for local Office files.
+// Browsers can leave the MIME type blank or generic for local files.
 export function normalizeAttachmentFile(file: File): File {
   if (attachmentTypes.includes(file.type)) return file;
+  if (file.type && !['application/octet-stream', 'application/x-pdf', 'application/acrobat', 'application/vnd.pdf'].includes(file.type)) return file;
   const extension = file.name.split('.').pop()?.toLowerCase();
-  if (!extension || !Object.prototype.hasOwnProperty.call(officeTypes, extension)) return file;
-  const mime = officeTypes[extension as keyof typeof officeTypes];
+  const byExtension: Record<string, string> = {
+    ...officeTypes,
+    pdf: 'application/pdf',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp'
+  };
+  const mime = extension && Object.prototype.hasOwnProperty.call(byExtension, extension)
+    ? byExtension[extension] : undefined;
+  if (!mime) return file;
   return new File([file], file.name, { type: mime, lastModified: file.lastModified });
 }

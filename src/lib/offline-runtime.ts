@@ -377,12 +377,18 @@ export async function cachePendingResponses(userId: string): Promise<void> {
   await Promise.all(waiting.map((item) => saveCachedResponse(userId, item.url, item.value)));
 }
 
-export async function warmOfflineWorkspace(userId: string): Promise<void> {
-  if (!originalFetch || !currentUser || currentUser.id !== userId || !isLocalCopyUnlocked(userId)) return;
+export async function warmOfflineWorkspace(userId: string, requireSuccess = false): Promise<void> {
+  if (!originalFetch || !currentUser || currentUser.id !== userId || !isLocalCopyUnlocked(userId)) {
+    if (requireSuccess) throw new Error("Unlock your local workspace before syncing.");
+    return;
+  }
   try {
     await saveCachedResponse(userId, "/api/offline-profile", { user: currentUser });
     const boardsResponse = await originalFetch("/api/boards", { credentials: "include", cache: "no-store" });
-    if (!boardsResponse.ok) return;
+    if (!boardsResponse.ok) {
+      if (requireSuccess) throw new Error("Unable to refresh the workspace. Sign in and try again.");
+      return;
+    }
     const boards = await boardsResponse.json();
     await saveCachedResponse(userId, "/api/boards", boards);
     await Promise.all([
@@ -393,9 +399,11 @@ export async function warmOfflineWorkspace(userId: string): Promise<void> {
       "/api/staff-directory",
     ].map(async (url) => {
       const response = await originalFetch!(url, { credentials: "include", cache: "no-store" });
+      if (!response.ok && requireSuccess) throw new Error("Unable to refresh " + url + ".");
       if (response.ok) await saveCachedResponse(userId, url, await response.json());
     }));
     const settingsResponse = await originalFetch("/api/site-settings", { credentials: "include", cache: "no-store" });
+    if (!settingsResponse.ok && requireSuccess) throw new Error("Unable to refresh workspace settings.");
     if (settingsResponse.ok) {
       const settings = await settingsResponse.json();
       if (settings?.settings?.logoUrl) {
@@ -413,6 +421,7 @@ export async function warmOfflineWorkspace(userId: string): Promise<void> {
         "/api/admin/site-settings",
       ].map(async (url) => {
         const response = await originalFetch!(url, { credentials: "include", cache: "no-store" });
+        if (!response.ok && requireSuccess) throw new Error("Unable to refresh " + url + ".");
         if (response.ok) await saveCachedResponse(userId, url, await response.json());
       }));
     }
@@ -422,6 +431,7 @@ export async function warmOfflineWorkspace(userId: string): Promise<void> {
     const postResponses = await Promise.all(boardIds.map(async (boardId) => {
       const url = `/api/boards/${boardId}/posts`;
       const response = await originalFetch!(url, { credentials: "include", cache: "no-store" });
+      if (!response.ok && requireSuccess) throw new Error("Unable to refresh " + url + ".");
       if (!response.ok) return { posts: [] as Array<{ id?: string }> };
       const value = await response.json();
       await saveCachedResponse(userId, url, value);
@@ -431,11 +441,13 @@ export async function warmOfflineWorkspace(userId: string): Promise<void> {
     await Promise.all(postIds.map(async (postId) => {
       const url = `/api/posts/${postId}/chat`;
       const response = await originalFetch!(url, { credentials: "include", cache: "no-store" });
+      if (!response.ok && requireSuccess) throw new Error("Unable to refresh " + url + ".");
       if (response.ok) await saveCachedResponse(userId, url, await response.json());
     }));
     await localiseCachedImages(userId);
     await markLocalCopyDownloaded(userId);
-  } catch {
+  } catch (error) {
+    if (requireSuccess) throw error;
     // A partially warmed encrypted cache is still useful; the next signed-in
     // request or unlock event will attempt the remaining responses again.
   }
@@ -546,7 +558,7 @@ export function installOfflineFetch(): void {
     if (method === "GET" && path.startsWith("/api/") && !isAuthPath(url.pathname)) {
       try {
         const response = await networkFetch(input, init);
-        if (response.ok && currentUser) {
+        if (response.ok && currentUser && response.headers.get("content-type")?.includes("application/json")) {
           const value = await response.clone().json().catch(() => null);
           if (value !== null) await cacheResponse(currentUser.id, path, value);
         }
