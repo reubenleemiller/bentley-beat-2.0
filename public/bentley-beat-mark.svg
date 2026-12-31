@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">Bentley Beat</title>
+  <rect width="256" height="256" rx="48" fill="#18353d"/>
+  <path d="M39 53h76c32 0 49 15 49 39 0 16-8 27-22 33 19 5 30 18 30 37 0 27-22 43-55 43H39z" fill="#42c6b3"/>
+  <path d="M74 81v31h37c13 0 20-6 20-16s-7-15-20-15zm0 58v37h41c15 0 23-7 23-19 0-11-8-18-23-18z" fill="#18353d"/>
+  <path d="M164 117h13l10-25 13 50 11-25h12" fill="none" stroke="#f3b665" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
