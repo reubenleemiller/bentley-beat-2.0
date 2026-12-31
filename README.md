@@ -87,6 +87,13 @@ It is a real Next.js application with MongoDB-backed persistence, server-side au
 ## Environment variables
 
 All supported variables are documented in [.env.example](./.env.example).
+Google sign-in and sign-up are disabled by default. To enable them, configure
+`NEXT_PUBLIC_GOOGLE_CLIENT_ID` with a Google OAuth web client ID and set
+`GOOGLE_AUTH_ENABLED=true` in the server environment. Add the deployed site and
+local development origins to the OAuth client's authorized JavaScript origins.
+Google sign-up respects `ALLOWED_EMAIL_DOMAINS`. If the verified Google email
+already belongs to an account, the user must enter that account's password to
+link Google before signing in.
 
 ### Required
 
@@ -112,6 +119,8 @@ All supported variables are documented in [.env.example](./.env.example).
 | `DIGEST_DELIVERY_HOUR` | Local recipient hour for daily digest delivery, 0–23 |
 | `ADMIN_BOOTSTRAP_TOKEN` | One-time token for creating the first administrator |
 | `ALLOWED_EMAIL_DOMAINS` | Comma-separated domains allowed for self-registration |
+| `GOOGLE_AUTH_ENABLED` | Enables Google sign-in and sign-up when a client ID is configured |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Google OAuth web client ID used for Drive and sign-in |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | VAPID key pair used for installed-app push notifications |
 | `VAPID_SUBJECT` | Contact URI for the VAPID sender, for example `mailto:admin@example.org` |
 
