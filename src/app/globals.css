@@ -3808,6 +3808,28 @@ button {
 .auth-card-panel {
   padding: 25px;
 }
+.auth-google {
+  margin: -7px 0 18px;
+}
+.auth-google > div:first-child {
+  display: flex;
+  justify-content: center;
+  min-height: 40px;
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 15px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
 .auth-heading {
   margin-bottom: 24px;
   text-align: center;

@@ -27,6 +27,7 @@ export async function getDb(): Promise<Db> {
   if (!globalForMongo.indexPromise) {
     globalForMongo.indexPromise = Promise.all([
       db.collection("users").createIndex({ email: 1 }, { unique: true }),
+      db.collection("users").createIndex({ googleSub: 1 }, { unique: true, sparse: true }),
       db
         .collection("boards")
         .createIndex({ name: "text", description: "text" }),
