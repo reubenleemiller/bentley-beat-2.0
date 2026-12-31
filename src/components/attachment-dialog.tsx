@@ -95,6 +95,7 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
           <input ref={input} type="file" hidden multiple accept={imagesOnly ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,.pdf,.doc,.docx'} onChange={event => { addFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
         </div>
         <button type="button" className="attachment-drive" disabled={busy || !driveConfigured} onClick={() => void fromDrive()}><span className="drive-mark" aria-hidden="true">▲</span><span><strong>Upload from Google Drive</strong><small>{driveConfigured ? 'Select files from your Drive' : 'Not configured for this site'}</small></span></button>
+        <p className="attachment-note">Drive access is optional. After you select a file, the app reads its details and may copy it into the message. Staff with access to the message can see the copy or link. Read the <a href="/privacy-policy.html" target="_blank" rel="noopener noreferrer">privacy policy</a>.</p>
         {!imagesOnly && <p className="attachment-note">Large or unsupported Drive files are added as links. Recipients need access to the original file.</p>}
         {!!items.length && <div className="attachment-list" aria-label="Selected files">{items.map((item, index) => <div className="attachment-row" key={index}>
           {previews[index] ? <img src={previews[index]} alt="" /> : <Icon name="file" size={18} />}
