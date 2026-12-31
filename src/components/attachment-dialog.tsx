@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Icon, Spinner } from './icons';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faGoogleDrive } from '@fortawesome/free-brands-svg-icons';
+import { faChevronDown } from '@fortawesome/free-solid-svg-icons';
 import { driveConfigured, driveFileToAttachment, pickDriveFiles, type GoogleExportFormat } from './drive-picker';
 import { attachmentTypes, normalizeAttachmentFile } from '@/lib/attachment-types';
 
@@ -100,19 +103,16 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
           <input ref={input} type="file" hidden multiple accept={imagesOnly ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx'} onChange={event => { addFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
         </div>
         {!imagesOnly && driveConfigured && <label className="drive-format-select">Google files format
+          <span className="editor-select-wrap drive-select-wrap">
           <select value={exportFormat} disabled={busy} onChange={event => setExportFormat(event.target.value as GoogleExportFormat)}>
             <option value="office">Office files (DOCX, XLSX, PPTX)</option>
             <option value="pdf">PDF</option>
           </select>
+          <FontAwesomeIcon icon={faChevronDown} size="xs" aria-hidden="true" />
+          </span>
         </label>}
         <button type="button" className={'attachment-drive' + (driveLaunching ? ' is-launching' : '')} disabled={busy || !driveConfigured} onClick={() => void fromDrive()} aria-busy={driveLaunching} aria-label={driveLaunching ? 'Opening Google Drive' : 'Upload from Google Drive'}>
-          {driveLaunching ? <span className="google-button-spinner" aria-hidden="true" /> : <svg className="drive-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path fill="#00AC47" d="M8 2h8L8 16H0z" />
-            <path fill="#FFBA00" d="M8 2h8l8 14h-8z" />
-            <path fill="#2684FC" d="M0 16h24l-4 7H4z" />
-            <path fill="#00832D" d="M0 16h8l-4 7z" />
-            <path fill="#0066DA" d="M16 16h8l-4 7z" />
-          </svg>}
+          {driveLaunching ? <span className="google-button-spinner" aria-hidden="true" /> : <FontAwesomeIcon icon={faGoogleDrive} className="drive-icon" aria-hidden="true" />}
           {!driveLaunching && <span><strong>Upload from Google Drive</strong><small>{driveConfigured ? 'Select files from your Drive' : 'Not configured for this site'}</small></span>}
         </button>
         <p className="attachment-note">Drive access is optional. After you select a file, the app reads its details and may copy it into the message. Staff with access to the message can see the copy or link. Read the <a href="/privacy-policy.html" target="_blank" rel="noopener noreferrer">privacy policy</a>.</p>
@@ -124,7 +124,7 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
               <span style={{ width: progress[index] + '%' }} />
             </span>}
           </span>
-          <button type="button" aria-label={'Remove ' + item.name} disabled={busy} onClick={() => setItems(current => current.filter((_, i) => i !== index))}>×</button>
+          <button type="button" aria-label={'Remove ' + item.name} disabled={busy} onClick={() => setItems(current => current.filter((_, i) => i !== index))}><Icon name="close" size={14} /></button>
         </div>)}</div>}
         {error && <p className="editor-upload-error" role="status">{error}</p>}
       </div>

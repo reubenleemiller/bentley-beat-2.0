@@ -12,8 +12,11 @@ import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
 import TableRow from '@tiptap/extension-table-row';
 import katex from 'katex';
+import { icon } from '@fortawesome/fontawesome-svg-core';
+import { faXmark } from '@fortawesome/free-solid-svg-icons';
 import { Icon } from './icons';
 import { AttachmentDialog, type PendingAttachment } from './attachment-dialog';
+import { enhanceMaterialLinks } from './material-preview';
 
 const Underline = Mark.create({
   name: 'underline',
@@ -49,6 +52,23 @@ const FontFamily = Mark.create({
   renderHTML({ mark }) {
     const font = editorFonts.find(({ id }) => id === mark.attrs.font)?.id || 'times';
     return ['span', { class: 'text-font-' + font }, 0];
+  }
+});
+
+const editorFontSizes = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48] as const;
+
+const FontSize = Mark.create({
+  name: 'fontSize',
+  addAttributes() { return { size: { default: 16 } }; },
+  parseHTML() {
+    return editorFontSizes.map(size => ({
+      tag: 'span.text-size-' + size,
+      getAttrs: () => ({ size })
+    }));
+  },
+  renderHTML({ mark }) {
+    const size = editorFontSizes.find(value => value === Number(mark.attrs.size)) || 16;
+    return ['span', { class: 'text-size-' + size }, 0];
   }
 });
 
@@ -252,7 +272,7 @@ const FileAttachmentNode = TiptapNode.create({
       link.rel = 'noopener noreferrer';
       remove.type = 'button';
       remove.className = 'file-attachment-remove';
-      remove.textContent = '×';
+      remove.innerHTML = icon(faXmark).html.join('');
       remove.addEventListener('mousedown', event => event.preventDefault());
       remove.addEventListener('click', event => {
         event.preventDefault();
@@ -269,10 +289,12 @@ const FileAttachmentNode = TiptapNode.create({
         link.textContent = current.attrs.name;
         remove.setAttribute('aria-label', 'Remove ' + current.attrs.name);
         remove.title = 'Remove attachment';
+        if (dom.contains(link)) enhanceMaterialLinks(dom);
       };
       render(node);
       dom.append(link, remove);
-      return { dom, update(updated) {
+      enhanceMaterialLinks(dom);
+      return { dom, ignoreMutation: () => true, update(updated) {
         if (updated.type.name !== 'fileAttachment') return false;
         render(updated);
         return true;
@@ -303,7 +325,10 @@ function uploadEditorFile(file: File, progress: (percent: number) => void): Prom
   });
 }
 
-export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?: (html: string) => void; initialContent?: string }) {
+export function RichEditor({ onChange, initialContent = '<p></p>', autosave = false, saveStatus }: {
+  onChange?: (html: string) => void; initialContent?: string;
+  autosave?: boolean; saveStatus?: "saving" | "saved" | "device" | "error";
+}) {
   const [attachmentDialog, setAttachmentDialog] = useState<{ imagesOnly: boolean; files: File[] } | null>(null);
   const attachmentSelection = useRef<{ from: number; to: number } | null>(null);
   const uploadedFiles = useRef(new WeakMap<File, string>());
@@ -314,6 +339,11 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
   const linkSelection = useRef<{ from: number; to: number } | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [moreTools, setMoreTools] = useState(false);
+  const [sourceMode, setSourceMode] = useState(false);
+  const [sourceHtml, setSourceHtml] = useState("");
+  const editorWrap = useRef<HTMLDivElement>(null);
+  const [toolbarWidth, setToolbarWidth] = useState(1000);
   const [imageSelection, setImageSelection] = useState<{ pos: number; attrs: Record<string, unknown> } | null>(null);
   const editor = useEditor({
     extensions: [
@@ -321,6 +351,7 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       Underline,
       TextColor,
       FontFamily,
+      FontSize,
       Highlight.configure({ multicolor: true }),
       MathNode,
       ImageNode,
@@ -339,6 +370,16 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
       setWordCount(current.getText().trim() ? current.getText().trim().split(/\s+/).length : 0);
     }
   });
+
+  useEffect(() => {
+    const element = editorWrap.current;
+    if (!element) return;
+    const update = () => setToolbarWidth(element.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [editor]);
 
   useEffect(() => {
     if (!editor) return;
@@ -370,6 +411,18 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
     { label: '1.', title: 'Numbered list', className: '', action: () => run(() => editor.chain().focus().toggleOrderedList().run()), active: editor.isActive('orderedList') },
     { label: '“', title: 'Quote', className: '', action: () => run(() => editor.chain().focus().toggleBlockquote().run()), active: editor.isActive('blockquote') }
   ];
+  const renderTool = (tool: (typeof tools)[number]) => <button type="button" key={tool.title} title={tool.title} aria-label={tool.title} aria-pressed={tool.active} className={`${tool.active ? 'is-active ' : ''}${tool.className}`} onMouseDown={event => event.preventDefault()} onClick={tool.action}><Icon name={({ Bold: "bold", Italic: "italic", Underline: "underline", Strikethrough: "strike", Heading: "heading", "Bullet list": "bullets", "Numbered list": "numbers", Quote: "quote" } as Record<string, string>)[tool.title]} size={14} /></button>;
+  function toggleSource() {
+    if (!editor) return;
+    if (sourceMode) {
+      editor.commands.setContent(sourceHtml, true);
+      setSourceMode(false);
+    } else {
+      setSourceHtml(editor.getHTML());
+      setSourceMode(true);
+      setMoreTools(false);
+    }
+  }
 
   function openAttachments(imagesOnly = false, files: File[] = []) {
     if (!editor) return;
@@ -469,29 +522,58 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
     else if (!currentEditor.chain().focus().goToNextCell().run()) currentEditor.chain().focus().addRowAfter().goToNextCell().run();
   }
 
+  const compactToolbar = toolbarWidth < 735;
+  const narrowToolbar = toolbarWidth < 585;
+  const hideSelectors = toolbarWidth < 510;
+  const attachmentTools = <>
+    <button type="button" title="Add link" aria-label="Add link" onClick={openLinkEditor}><Icon name="link" size={14} /></button>
+    <button type="button" title="Attach an image" aria-label="Attach an image" onClick={() => openAttachments(true)}><Icon name="image" size={14} /></button>
+    <button type="button" title="Add files or Google Drive attachments" aria-label="Add files or Google Drive attachments" onClick={() => openAttachments()}><Icon name="file" size={14} /></button>
+  </>;
+  const fontSelector = <span className="editor-select-wrap">
+    <select className="editor-font-select" aria-label="Text font" title="Text font"
+      value={editor.getAttributes('fontFamily').font || 'times'}
+      onChange={event => editor.chain().focus().setMark('fontFamily', { font: event.target.value }).run()}>
+      {editorFonts.map(font => <option key={font.id} value={font.id}>{font.label}</option>)}
+    </select><Icon name="chevronDown" size={11} />
+  </span>;
+  const sizeSelector = <span className="editor-select-wrap">
+    <select className="editor-size-select" aria-label="Font size" title="Font size"
+      value={editor.getAttributes('fontSize').size || 16}
+      onChange={event => editor.chain().focus().setMark('fontSize', { size: Number(event.target.value) }).run()}>
+      {editorFontSizes.map(size => <option key={size} value={size}>{size} px</option>)}
+    </select><Icon name="chevronDown" size={11} />
+  </span>;
+  const historyTools = <>
+    <button type="button" title="Undo" aria-label="Undo" onClick={() => editor.chain().focus().undo().run()}><Icon name="undo" size={14} /></button>
+    <button type="button" title="Redo" aria-label="Redo" onClick={() => editor.chain().focus().redo().run()}><Icon name="redo" size={14} /></button>
+  </>;
   return <div className={expanded ? 'editor-expand-backdrop' : undefined}>
-  <div className={`editor-wrap ${expanded ? 'editor-expanded' : ''}`}>
-    <div className="editor-toolbar-top"><span className="editor-toolbar-title">Message</span><span className="editor-toolbar-hint">Rich text <button type="button" className="editor-expand-btn" onClick={() => setExpanded((current) => !current)} aria-label={expanded ? 'Exit expanded editor' : 'Expand editor'} title={expanded ? 'Exit expanded editor' : 'Expand editor'}>{expanded ? '↙' : '⛶'}</button></span></div>
-    <div className="editor-tools" role="toolbar" aria-label="Formatting tools">
-      {tools.map((tool) => <button type="button" key={tool.title} title={tool.title} aria-label={tool.title} className={`${tool.active ? 'is-active ' : ''}${tool.className}`} onClick={tool.action}>{tool.label}</button>)}
+  <div ref={editorWrap} className={`editor-wrap ${expanded ? 'editor-expanded' : ''} ${compactToolbar ? 'editor-compact-toolbar' : ''}`}>
+    <div className="editor-toolbar-top"><span className="editor-toolbar-title">Message</span><span className="editor-toolbar-hint">Rich text <button type="button" className="editor-expand-btn" onClick={() => setExpanded((current) => !current)} aria-label={expanded ? 'Exit expanded editor' : 'Expand editor'} title={expanded ? 'Exit expanded editor' : 'Expand editor'}><Icon name={expanded ? "compress" : "expand"} size={14} /></button></span></div>
+    <div className="editor-tools editor-main-tools" role="toolbar" aria-label="Formatting tools">
+      {!sourceMode && <>
+        {[0, 1, 2].map(index => renderTool(tools[index]))}
+        {!narrowToolbar && [5, 6].map(index => renderTool(tools[index]))}
+        {!compactToolbar && <><span className="editor-divider" />{attachmentTools}</>}
+        {!hideSelectors && <>{fontSelector}{sizeSelector}</>}
+        <span className="editor-divider" />{historyTools}
+        <button type="button" className={"editor-more-trigger " + (moreTools ? "is-active" : "")} aria-expanded={moreTools}
+          onMouseDown={event => event.preventDefault()} onClick={() => setMoreTools(value => !value)}><Icon name="more" size={14} /> More</button>
+      </>}
+      <button type="button" title="Edit HTML" aria-label="Edit HTML" aria-pressed={sourceMode} className={sourceMode ? "is-active" : ""} onClick={toggleSource}><Icon name="code" size={15} /></button>
+    </div>
+    {moreTools && !sourceMode && <div className="editor-tools editor-more-tools" role="toolbar" aria-label="More formatting tools">
+      {narrowToolbar && [5, 6].map(index => renderTool(tools[index]))}
+      {[3, 4, 7].map(index => renderTool(tools[index]))}
+      {compactToolbar && attachmentTools}
+      {hideSelectors && <>{fontSelector}{sizeSelector}</>}
+      <button type="button" title="Insert formula" aria-label="Insert formula" onClick={() => setMathOpen(true)}><Icon name="formula" size={14} /></button>
       <span className="editor-divider" />
-      <button type="button" title="Add link" aria-label="Add link" onClick={openLinkEditor}><Icon name="link" size={14} /></button>
-      <button type="button" title="Attach an image" aria-label="Attach an image" onClick={() => openAttachments(true)}><Icon name="image" size={14} /></button>
-      <button type="button" className="editor-attach-button" title="Add files or Google Drive attachments" aria-label="Add files or Google Drive attachments" onClick={() => openAttachments()}><Icon name="file" size={14} /></button>
-      <button type="button" title="Insert KaTeX formula" aria-label="Insert formula" onClick={() => setMathOpen(true)}>∑</button>
-      <select className="editor-font-select" aria-label="Text font" title="Text font"
-        value={editor.getAttributes('fontFamily').font || 'times'}
-        onChange={event => editor.chain().focus().setMark('fontFamily', { font: event.target.value }).run()}>
-        {editorFonts.map(font => <option key={font.id} value={font.id}>{font.label}</option>)}
-      </select>
       <input className="editor-color-input" type="color" defaultValue="#238985" title="Text color" aria-label="Text color" onMouseDown={(event) => event.preventDefault()} onChange={(event) => editor.chain().focus().setMark('textColor', { color: event.target.value }).run()} />
       <HighlightPicker editor={editor} />
-      <span className="editor-divider" />
       <TablePicker onInsert={(rows, cols) => editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run()} />
-      <span className="editor-divider" />
-      <button type="button" title="Undo" aria-label="Undo" onClick={() => editor.chain().focus().undo().run()}>↶</button>
-      <button type="button" title="Redo" aria-label="Redo" onClick={() => editor.chain().focus().redo().run()}>↷</button>
-    </div>
+    </div>}
     {imageSelection && <div className="editor-image-controls" role="toolbar" aria-label="Image controls">
       <span className="editor-image-controls-title">Image</span>
       <label>Width <input type="number" min="80" max="2400" value={Number(imageSelection.attrs.width) || ''} onChange={(event) => updateImageAttributes({ width: event.target.value ? Math.max(80, Number(event.target.value)) : null })} /></label>
@@ -501,7 +583,19 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
         {(['25% 25%', '50% 50%', '75% 75%'] as const).map((position) => <button type="button" key={position} className={imageSelection.attrs.objectPosition === position ? 'is-active' : ''} onClick={() => updateImageAttributes({ objectPosition: position })}>{position === '25% 25%' ? 'Top left' : position === '75% 75%' ? 'Bottom right' : 'Center'}</button>)}
       </div>}
     </div>}
-    <div className={`editor-content-shell ${fileHover ? 'editor-file-hover' : ''}`} onContextMenu={openTableMenu} onClick={() => contextMenu && setContextMenu(null)}
+    {sourceMode && <div className="editor-source-wrap"><textarea className="editor-source" aria-label="HTML source" spellCheck={false} value={sourceHtml}
+      onChange={event => { setSourceHtml(event.target.value); onChange?.(event.target.value); }}
+      onKeyDown={event => {
+        if (event.key !== "Tab") return;
+        event.preventDefault();
+        const input = event.currentTarget;
+        const start = input.selectionStart;
+        const next = sourceHtml.slice(0, start) + "  " + sourceHtml.slice(input.selectionEnd);
+        setSourceHtml(next);
+        onChange?.(next);
+        requestAnimationFrame(() => { input.selectionStart = input.selectionEnd = start + 2; });
+      }} /></div>}
+    <div className={`editor-content-shell ${fileHover ? 'editor-file-hover' : ''}`} hidden={sourceMode} onContextMenu={openTableMenu} onClick={() => contextMenu && setContextMenu(null)}
       onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setFileHover(true); } }}
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setFileHover(false); }}
       onDropCapture={event => { if (event.dataTransfer.files.length) { event.preventDefault(); event.stopPropagation(); setFileHover(false); openAttachments(false, Array.from(event.dataTransfer.files)); } }}>
@@ -512,9 +606,18 @@ export function RichEditor({ onChange, initialContent = '<p></p>' }: { onChange?
     {contextMenu && <TableContextMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)} commands={{ addRowBefore: () => tableCommand(() => editor.chain().focus().addRowBefore().run()), addRowAfter: () => tableCommand(() => editor.chain().focus().addRowAfter().run()), addColumnBefore: () => tableCommand(() => editor.chain().focus().addColumnBefore().run()), addColumnAfter: () => tableCommand(() => editor.chain().focus().addColumnAfter().run()), makeColumnNarrower: () => { resizeSelectedColumn(-24); setContextMenu(null); }, makeColumnWider: () => { resizeSelectedColumn(24); setContextMenu(null); }, makeRowShorter: () => { resizeSelectedRow(-12); setContextMenu(null); }, makeRowTaller: () => { resizeSelectedRow(12); setContextMenu(null); }, deleteRow: () => tableCommand(() => editor.chain().focus().deleteRow().run()), deleteColumn: () => tableCommand(() => editor.chain().focus().deleteColumn().run()), deleteTable: () => tableCommand(() => editor.chain().focus().deleteTable().run()) }} />}
     {linkOpen && <LinkEditor onClose={() => setLinkOpen(false)} onInsert={({ url, label }) => { const selection = linkSelection.current; const chain = editor.chain().focus(); if (selection) chain.setTextSelection(selection); if (label.trim()) chain.insertContent({ type: 'text', text: label.trim(), marks: [{ type: 'link', attrs: { href: url } }] }).run(); else chain.setLink({ href: url }).run(); setLinkOpen(false); }} />}
     {mathOpen && <MathEditor onClose={() => setMathOpen(false)} onInsert={({ latex, display }) => { editor.chain().focus().insertContent({ type: 'math', attrs: { latex, display } }).run(); setMathOpen(false); }} />}
-    <div className="editor-footer"><span>{wordCount} {wordCount === 1 ? 'word' : 'words'}</span><span>Autosaved while editing</span></div>
+    <div className="editor-footer"><span>{wordCount} {wordCount === 1 ? 'word' : 'words'}</span>{autosave && <EditorSaveDot status={saveStatus} />}</div>
   </div>
   </div>;
+}
+
+function EditorSaveDot({ status }: { status?: "saving" | "saved" | "device" | "error" }) {
+  const failed = status === "device" || status === "error";
+  const label = status === "saving" ? "Saving..." : status === "device" ? "Saved locally" : status === "error" ? "Unable to save" : "Saved";
+  return <span className={`editor-save-dot ${status === "saving" ? "is-saving" : failed ? "is-failed" : ""}`}
+    role="status" title={status === "device" ? "Could not sync. Saved on this device." : label}>
+    <span className="editor-save-indicator" aria-hidden="true" />{label}
+  </span>;
 }
 
 function HighlightPicker({ editor }: { editor: any }) {
@@ -524,7 +627,7 @@ function HighlightPicker({ editor }: { editor: any }) {
     ['#bdeeff', 'Blue'], ['#bfe9d4', 'Green'], ['#d9f0c1', 'Lime'], ['#e5e7eb', 'Grey']
   ];
   return <div className="highlight-picker">
-    <button type="button" className={`format-highlight ${editor.isActive('highlight') ? 'is-active' : ''}`} title="Highlight color" aria-label="Highlight color" aria-expanded={open} onClick={() => setOpen((current) => !current)}>▰</button>
+    <button type="button" className={`format-highlight ${editor.isActive('highlight') ? 'is-active' : ''}`} title="Highlight color" aria-label="Highlight color" aria-expanded={open} onClick={() => setOpen((current) => !current)}><Icon name="highlight" size={14} /></button>
     {open && <div className="highlight-picker-popover" role="dialog" aria-label="Choose highlight color">
       <span>Highlight</span><div className="highlight-swatch-grid">{colors.map(([color, label]) => <button key={color} type="button" title={label} aria-label={`${label} highlight`} className="highlight-swatch" style={{ background: color }} onMouseDown={(event) => event.preventDefault()} onClick={() => { editor.chain().focus().toggleHighlight({ color }).run(); setOpen(false); }} />)}</div>
       <button type="button" className="highlight-clear" onClick={() => { editor.chain().focus().unsetHighlight().run(); setOpen(false); }}>Remove highlight</button>
@@ -586,7 +689,7 @@ function TablePicker({ onInsert }: { onInsert: (rows: number, cols: number) => v
   }
 
   return <div className="table-picker" ref={pickerRef}>
-    <button type="button" className="table-picker-trigger" title="Insert table" aria-label="Insert table" aria-expanded={open} onPointerDown={(event) => event.stopPropagation()} onClick={() => setOpen((current) => !current)}>▦</button>
+    <button type="button" className="table-picker-trigger" title="Insert table" aria-label="Insert table" aria-expanded={open} onPointerDown={(event) => event.stopPropagation()} onClick={() => setOpen((current) => !current)}><Icon name="table" size={14} /></button>
     {open && <div ref={popoverRef} className="table-picker-popover" role="dialog" aria-label="Choose table size" onPointerDown={(event) => event.stopPropagation()} onPointerLeave={() => { setHovered({ rows: 0, cols: 0 }); setVisibleRows(5); setVisibleCols(5); }} style={{ position: 'fixed', top: popoverPosition?.top ?? 0, left: popoverPosition?.left ?? 0, visibility: popoverPosition ? 'visible' : 'hidden' }}>
       <div className="table-picker-label">{hovered.rows && hovered.cols ? `${hovered.cols} × ${hovered.rows}` : 'Choose table size'}</div>
       <div className="table-picker-grid" role="grid" aria-label="Table dimensions" style={{ gridTemplateColumns: `repeat(${visibleCols}, 16px)` }}>

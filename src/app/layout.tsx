@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import '@fortawesome/fontawesome-svg-core/styles.css';
 import 'katex/dist/katex.min.css';
 import { getSiteSettings } from '@/lib/site-settings';
 import { StartupLoader } from '@/components/startup-loader';

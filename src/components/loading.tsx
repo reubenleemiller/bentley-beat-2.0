@@ -1,3 +1,5 @@
+import { Icon } from "./icons";
+
 export function FullPageLoader({ message = 'Loading your workspace…' }: { message?: string }) {
   return (
     <div className="full-page-loader" role="status" aria-live="polite">
@@ -38,7 +40,7 @@ export function FullPageLoader({ message = 'Loading your workspace…' }: { mess
         </div>
       </div>
       <div className="loader-status">
-        <span className="loader-mark" aria-hidden="true"><span className="loader-spark">✦</span><span className="loader-dot" /></span>
+        <span className="loader-mark" aria-hidden="true"><span className="loader-spark"><Icon name="brand" size={15} /></span><span className="loader-dot" /></span>
         <span>{message}</span>
       </div>
     </div>

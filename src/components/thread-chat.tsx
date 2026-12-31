@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import { Icon, Spinner } from "./icons";
 import { currentOfflineUser } from "@/lib/offline-runtime";
 import { listOfflineOperations } from "@/lib/offline-storage";
+import { DraftSaveStatus, type DraftInput } from "./use-workspace-drafts";
+import type { WorkspaceDraft } from "@/lib/workspace-drafts";
 
 type Message = {
   id: string;
@@ -46,9 +48,21 @@ const dateLabel = (value: string) =>
 
 export function ThreadChat({
   postId,
+  boardId,
+  postTitle,
+  draft: savedDraft,
+  updateDraft: saveReplyDraft,
+  removeDraft,
+  openDraft,
   initialReplyCount,
 }: {
   postId: string;
+  boardId: string;
+  postTitle: string;
+  draft?: WorkspaceDraft;
+  updateDraft: (draft: DraftInput) => void;
+  removeDraft: (id: string) => void;
+  openDraft: boolean;
   initialReplyCount: number;
 }) {
   const [repliesCollapsed, setRepliesCollapsed] = useState(false);
@@ -56,7 +70,15 @@ export function ThreadChat({
   const [messages, setMessages] = useState<Message[]>([]);
   const [typing, setTyping] = useState<TypingUser[]>([]);
   const [viewerId, setViewerId] = useState("");
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(savedDraft?.body || "");
+  const draftId = useRef<string | undefined>(savedDraft?.id);
+  useEffect(() => {
+    if (savedDraft && !draftId.current) {
+      draftId.current = savedDraft.id;
+      setDraft(savedDraft.body);
+    }
+    if (savedDraft && openDraft) { setComposerOpen(true); setRepliesCollapsed(false); }
+  }, [savedDraft, openDraft]);
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -175,6 +197,13 @@ export function ThreadChat({
   function updateDraft(value: string) {
     setDraft(value);
     if (value.trim()) {
+      draftId.current ||= crypto.randomUUID();
+      saveReplyDraft({ id: draftId.current, kind: "reply", boardId, postId, title: postTitle, body: value });
+    } else if (draftId.current) {
+      removeDraft(draftId.current);
+      draftId.current = undefined;
+    }
+    if (value.trim()) {
       setTypingState(true);
       if (typingTimer.current) window.clearTimeout(typingTimer.current);
       typingTimer.current = window.setTimeout(
@@ -199,6 +228,8 @@ export function ThreadChat({
       if (!response.ok)
         throw new Error(data.error || "Unable to send message.");
       setDraft("");
+      if (draftId.current) removeDraft(draftId.current);
+      draftId.current = undefined;
       setTypingState(false);
       setMessages((current) =>
         current.some((message) => message.id === data.message.id)
@@ -533,6 +564,7 @@ export function ThreadChat({
                   placeholder="Write a reply…"
                   aria-label="Write a reply"
                 />
+                {draft.trim() && <DraftSaveStatus draft={savedDraft} />}
                 <button
                   type="button"
                   className={`primary-btn thread-send-button ${sending ? "button-loading" : ""}`}
