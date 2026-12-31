@@ -265,3 +265,7 @@ You need a Google account and access to [Google Cloud Console](https://console.c
 If the Drive button says **Not configured for this site**, check that all three values are present in the environment used to build the app, then restart or rebuild. If Google reports a configuration error, ask the project administrator to check the web client and browser key against Google's setup guide and the address where Staffroom is running.
 
 Selected supported files are copied into Staffroom attachments. Google Docs, Sheets and Slides are exported as PDF when possible. Files that exceed the limit or cannot be copied are inserted as Drive links; recipients need permission to open the original in Google Drive. The editor does not change sharing permissions.
+
+### Public privacy information
+
+The public app overview is at `/about.html`, the privacy policy at `/privacy-policy.html` and the terms at `/terms-and-conditions.html`. The shorter `/privacy-policy` URL redirects to the policy page. Set `PRIVACY_CONTACT_EMAIL` in the server environment to publish the school or operator's actual privacy contact. Without it, the policy directs staff to their school administrator. Confirm the contact and policy statements with the school before publishing.
