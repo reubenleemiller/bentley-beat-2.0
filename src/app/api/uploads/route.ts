@@ -2,10 +2,11 @@ import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 import { attachmentBucket, collection } from '@/lib/db';
 import { ObjectId } from 'mongodb';
+import { attachmentTypes, officeTypes } from '@/lib/attachment-types';
 
 export const runtime = 'nodejs';
 
-const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
+const allowedTypes = new Set(attachmentTypes);
 const maxBytes = 15 * 1024 * 1024;
 
 export async function POST(request: Request) {
@@ -41,6 +42,7 @@ function hasExpectedSignature(type: string, bytes: Buffer) {
   if (type === 'image/png') return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   if (type === 'image/webp') return bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP';
   if (type === 'application/pdf') return bytes.subarray(0, 5).toString() === '%PDF-';
-  if (type === 'application/msword' || type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return bytes.subarray(0, 2).toString() === 'PK';
+  if ([officeTypes.docx, officeTypes.xlsx, officeTypes.pptx].some(value => value === type)) return bytes.subarray(0, 2).toString() === 'PK';
+  if ([officeTypes.doc, officeTypes.xls, officeTypes.ppt].some(value => value === type)) return bytes.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
   return false;
 }

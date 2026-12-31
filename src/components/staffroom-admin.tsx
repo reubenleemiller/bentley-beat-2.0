@@ -35,8 +35,9 @@ type Year = { id: string; name: string; archived: boolean };
 type Log = {
   id: string;
   action: string;
-  administratorId: string;
-  resourceId?: string;
+  administratorId?: string;
+  affectedUserId?: string;
+  resourceId?: string | string[];
   createdAt: string;
 };
 type Announcement = {
@@ -65,6 +66,10 @@ export function AdminConsole({ offline }: AdminConsoleProps = {}) {
   const [boards, setBoards] = useState<Board[]>([]);
   const [years, setYears] = useState<Year[]>([]);
   const [logs, setLogs] = useState<Log[]>([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditNextOffset, setAuditNextOffset] = useState<number | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState('');
   const [announcementHistory, setAnnouncementHistory] = useState<
     Announcement[]
   >([]);
@@ -147,6 +152,8 @@ export function AdminConsole({ offline }: AdminConsoleProps = {}) {
     setBoards(boardData.boards || []);
     setYears(yearData.schoolYears || []);
     setLogs(logData.logs || []);
+    setAuditTotal(logData.total ?? (logData.logs || []).length);
+    setAuditNextOffset(logData.nextOffset ?? null);
     setAnnouncementHistory(announcementData.announcements || []);
     setAuditDigestEnabled(Boolean(auditDigestData.enabled));
     if (siteData.settings && !offline) setSiteSettings(siteData.settings);
@@ -384,6 +391,30 @@ export function AdminConsole({ offline }: AdminConsoleProps = {}) {
       );
     });
   }
+  async function fetchAudit(append = false) {
+    if (offline) return;
+    setAuditLoading(true);
+    setAuditError('');
+    try {
+      const offset = append ? auditNextOffset : 0;
+      if (offset === null) return;
+      const response = await fetch('/api/admin/audit-logs?offset=' + offset, { cache: 'no-store' });
+      if (!response.ok) throw new Error('Unable to load audit events.');
+      const data = await response.json();
+      setLogs(current => append ? [...current, ...(data.logs || []).filter((log: Log) => !current.some(item => item.id === log.id))] : data.logs || []);
+      setAuditTotal(data.total ?? 0);
+      setAuditNextOffset(data.nextOffset ?? null);
+    } catch {
+      setAuditError('Unable to load audit events. Please refresh.');
+    } finally {
+      setAuditLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (tab === 'audit' && !offline) void fetchAudit();
+  }, [tab, offline]);
+
   async function clearAudit() {
     await run("clear-audit", async () => {
       const response = await fetch("/api/admin/audit-logs", {
@@ -396,6 +427,8 @@ export function AdminConsole({ offline }: AdminConsoleProps = {}) {
         return;
       }
       setLogs([]);
+      setAuditTotal(0);
+      setAuditNextOffset(null);
       setConfirmClearAudit(false);
       setMessage("Audit events cleared");
     });
@@ -637,6 +670,12 @@ export function AdminConsole({ offline }: AdminConsoleProps = {}) {
           {tab === "audit" && (
             <Audit
               logs={logs}
+              total={auditTotal}
+              hasMore={auditNextOffset !== null}
+              loading={auditLoading}
+              error={auditError}
+              refresh={() => void fetchAudit()}
+              loadMore={() => void fetchAudit(true)}
               clearAudit={() => setConfirmClearAudit(true)}
               busy={busyKey === "clear-audit"}
               auditDigestEnabled={auditDigestEnabled}
@@ -1844,6 +1883,12 @@ function YearManagement({
 }
 function Audit({
   logs,
+  total,
+  hasMore,
+  loading,
+  error,
+  refresh,
+  loadMore,
   clearAudit,
   busy,
   auditDigestEnabled,
@@ -1851,6 +1896,12 @@ function Audit({
   auditDigestBusy,
 }: {
   logs: Log[];
+  total: number;
+  hasMore: boolean;
+  loading: boolean;
+  error: string;
+  refresh: () => void;
+  loadMore: () => void;
   clearAudit: () => void;
   busy: boolean;
   auditDigestEnabled: boolean;
@@ -1862,9 +1913,10 @@ function Audit({
       <div className="panel-header">
         <div>
           <div className="panel-title">Audit log</div>
-          <div className="panel-subtitle">Recent administrator actions.</div>
+          <div className="panel-subtitle">Showing {logs.length} of {total} recorded actions.</div>
         </div>
         <div className="audit-actions">
+          <button type="button" className="secondary-btn" disabled={loading} onClick={refresh}>Refresh</button>
           <label className="audit-digest-toggle">
             <input
               type="checkbox"
@@ -1884,6 +1936,7 @@ function Audit({
           </BusyButton>
         </div>
       </div>
+      {error && <p role="status">{error}</p>}
       {logs.length ? (
         logs.map((log) => (
           <div className="activity-item" key={log.id}>
@@ -1893,8 +1946,10 @@ function Audit({
                 {log.action.replaceAll("_", " ")}
               </span>
               <span className="activity-meta">
-                Resource {log.resourceId || "—"} ·{" "}
-                {new Date(log.createdAt).toLocaleString()}
+                {log.administratorId ? 'Administrator ' + log.administratorId : 'System'}
+                {log.resourceId && ' · Resource ' + (Array.isArray(log.resourceId) ? log.resourceId.join(', ') : log.resourceId)}
+                {log.affectedUserId && ' · User ' + log.affectedUserId}
+                {' · '}{new Date(log.createdAt).toLocaleString()}
               </span>
             </span>
           </div>
@@ -1905,6 +1960,7 @@ function Audit({
           <p>Changes made in the admin console will be recorded here.</p>
         </div>
       )}
+      {hasMore && <button type="button" className="secondary-btn" disabled={loading} onClick={loadMore}>{loading ? 'Loading…' : 'Load more'}</button>}
     </div>
   );
 }

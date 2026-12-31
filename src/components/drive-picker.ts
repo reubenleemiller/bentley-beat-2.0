@@ -1,3 +1,5 @@
+import { attachmentTypes, officeTypes } from '@/lib/attachment-types';
+
 // Google Picker and Google Identity Services are loaded only when requested.
 type DriveFile = { id: string; name: string; mimeType: string; webViewLink?: string; size?: string; capabilities?: { canDownload?: boolean } };
 type PickerWindow = Window & { gapi?: any; google?: any };
@@ -63,22 +65,25 @@ export async function pickDriveFiles(onPickerVisible?: () => void): Promise<{ fi
   return { files, token };
 }
 
-export async function driveFileToAttachment(file: DriveFile, token: string): Promise<File | null> {
-  const supported = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
-  const exports: Record<string, string> = {
-    'application/vnd.google-apps.document': 'application/pdf',
-    'application/vnd.google-apps.spreadsheet': 'application/pdf',
-    'application/vnd.google-apps.presentation': 'application/pdf'
+export type GoogleExportFormat = 'office' | 'pdf';
+
+export async function driveFileToAttachment(file: DriveFile, token: string, format: GoogleExportFormat = 'office'): Promise<File | null> {
+  const exports: Record<string, { mime: string; extension: string }> = {
+    'application/vnd.google-apps.document': { mime: officeTypes.docx, extension: 'docx' },
+    'application/vnd.google-apps.spreadsheet': { mime: officeTypes.xlsx, extension: 'xlsx' },
+    'application/vnd.google-apps.presentation': { mime: officeTypes.pptx, extension: 'pptx' }
   };
-  const exportType = exports[file.mimeType];
-  if (file.capabilities?.canDownload === false || (Number(file.size) > 15 * 1024 * 1024) || (!exportType && !supported.includes(file.mimeType))) return null;
+  const officeExport = exports[file.mimeType];
+  const exportType = officeExport && (format === 'pdf' ? { mime: 'application/pdf', extension: 'pdf' } : officeExport);
+  if (file.capabilities?.canDownload === false || (Number(file.size) > 15 * 1024 * 1024) || (!exportType && !attachmentTypes.includes(file.mimeType))) return null;
   const base = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(file.id);
-  const response = await fetch(exportType ? base + '/export?mimeType=' + encodeURIComponent(exportType) : base + '?alt=media&supportsAllDrives=true', { headers: { Authorization: 'Bearer ' + token } });
+  const response = await fetch(exportType ? base + '/export?mimeType=' + encodeURIComponent(exportType.mime) : base + '?alt=media&supportsAllDrives=true', { headers: { Authorization: 'Bearer ' + token } });
   if (!response.ok) return null;
   const blob = await response.blob();
   if (blob.size > 15 * 1024 * 1024 || !blob.size) return null;
-  const name = exportType && !file.name.toLowerCase().endsWith('.pdf') ? file.name + '.pdf' : file.name;
-  return new File([blob], name, { type: exportType || file.mimeType });
+  const suffix = exportType && '.' + exportType.extension;
+  const name = suffix && !file.name.toLowerCase().endsWith(suffix) ? file.name + suffix : file.name;
+  return new File([blob], name, { type: exportType?.mime || file.mimeType });
 }
 
 export type { DriveFile };

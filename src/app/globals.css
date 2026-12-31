@@ -47,7 +47,7 @@ body {
   margin: 0;
   color: var(--ink);
   background: var(--paper);
-  font-family: var(--font-inter, ui-sans-serif), system-ui, sans-serif;
+  font-family: "Times New Roman", Times, serif;
 }
 button,
 input,
@@ -3408,7 +3408,7 @@ button {
   padding: 20px 23px;
 }
 .math-editor-input {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "Courier New", Courier, monospace;
 }
 .math-preview {
   min-height: 74px;
@@ -4849,7 +4849,7 @@ select.form-input {
   padding: 4px 8px;
   border-radius: 7px;
   color: var(--muted);
-  font: 600 .83rem/1.4 ui-sans-serif, system-ui, sans-serif;
+  font: 600 .83rem/1.4 "Times New Roman", Times, serif;
   text-decoration: none;
 }
 .legal-links a:hover, .legal-links a:focus-visible {
@@ -4903,7 +4903,7 @@ select.form-input {
   border-radius: 4px;
   background: var(--surface);
   color: var(--teal);
-  font: 750 9px/1 ui-sans-serif, system-ui, sans-serif;
+  font: 750 9px/1 "Times New Roman", Times, serif;
 }
 .file-attachment-image::before { content: "IMG"; }
 .file-attachment a {
@@ -4912,7 +4912,7 @@ select.form-input {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: inherit;
-  font: 600 .85rem/1.4 ui-sans-serif, system-ui, sans-serif;
+  font: 600 .85rem/1.4 "Times New Roman", Times, serif;
   text-decoration: none;
 }
 .file-attachment a:hover { text-decoration: underline; }
@@ -4961,7 +4961,7 @@ select.form-input {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px 16px;
-  max-width: 760px;
+  width: min(640px, 100%);
   margin: 18px auto;
   padding: 14px 20px 18px;
   border: 1px solid var(--line);
@@ -4979,7 +4979,6 @@ select.form-input {
 .google-account-button { min-width: 190px; min-height: 40px; }
 .google-account-button.is-busy { opacity: .55; pointer-events: none; }
 .preferences-profile .google-account-settings {
-  max-width: none;
   margin: 0;
   border: 0;
   border-top: 1px solid var(--line);
@@ -5150,4 +5149,28 @@ select.form-input {
 @media (prefers-reduced-motion: reduce) {
   .attachment-drive.is-launching .google-button-spinner,
   .attachment-drive.is-launching .google-button-spinner::after { animation: none; }
+}
+
+/* Editor font choices remain available in published messages. */
+.text-font-times { font-family: "Times New Roman", Times, serif; }
+.text-font-arial { font-family: Arial, sans-serif; }
+.text-font-georgia { font-family: Georgia, serif; }
+.text-font-verdana { font-family: Verdana, sans-serif; }
+.text-font-courier { font-family: "Courier New", Courier, monospace; }
+.text-font-calibri { font-family: Calibri, "Segoe UI", sans-serif; }
+.editor-font-select, .drive-format-select select {
+  border: 1px solid var(--line, #d7dedd);
+  border-radius: 7px;
+  background: var(--paper, #fff);
+  color: var(--ink, #19353d);
+  padding: 5px 8px;
+}
+.editor-font-select { max-width: 155px; min-height: 30px; }
+.drive-format-select {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: .9rem;
 }

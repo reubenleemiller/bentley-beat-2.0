@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Icon, Spinner } from './icons';
-import { driveConfigured, driveFileToAttachment, pickDriveFiles } from './drive-picker';
+import { driveConfigured, driveFileToAttachment, pickDriveFiles, type GoogleExportFormat } from './drive-picker';
+import { attachmentTypes, normalizeAttachmentFile } from '@/lib/attachment-types';
 
 export type PendingAttachment = { name: string; file?: File; url?: string };
 
-const types = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+const types = attachmentTypes;
 const maxBytes = 15 * 1024 * 1024;
 
 export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initialFiles = [] }: {
@@ -17,12 +18,14 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
 }) {
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
-  const [items, setItems] = useState<PendingAttachment[]>(() => initialFiles.filter(file => types.includes(file.type) && file.size > 0 && file.size <= maxBytes && (!imagesOnly || file.type.startsWith('image/'))).map(file => ({ name: file.name, file })));
+  const normalizedInitialFiles = initialFiles.map(normalizeAttachmentFile);
+  const [items, setItems] = useState<PendingAttachment[]>(() => normalizedInitialFiles.filter(file => types.includes(file.type) && file.size > 0 && file.size <= maxBytes && (!imagesOnly || file.type.startsWith('image/'))).map(file => ({ name: file.name, file })));
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [driveLaunching, setDriveLaunching] = useState(false);
+  const [exportFormat, setExportFormat] = useState<GoogleExportFormat>('office');
   const [progress, setProgress] = useState<Record<number, number>>({});
-  const [error, setError] = useState(() => initialFiles.some(file => !types.includes(file.type) || !file.size || file.size > maxBytes) ? 'Some files were skipped. Use supported files up to 15 MB.' : '');
+  const [error, setError] = useState(() => normalizedInitialFiles.some(file => !types.includes(file.type) || !file.size || file.size > maxBytes) ? 'Some files were skipped. Use supported files up to 15 MB.' : '');
   const depth = useRef(0);
   const [previews, setPreviews] = useState<Record<string, string>>({});
 
@@ -42,8 +45,8 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
   }, [items]);
 
   function addFiles(files: File[]) {
-    const valid = files.filter(file => types.includes(file.type) && (!imagesOnly || file.type.startsWith('image/')) && file.size > 0 && file.size <= maxBytes);
-    setError(valid.length !== files.length ? 'Some files were skipped. Use JPG, PNG, WebP, PDF or Word files up to 15 MB.' : '');
+    const valid = files.map(normalizeAttachmentFile).filter(file => types.includes(file.type) && (!imagesOnly || file.type.startsWith('image/')) && file.size > 0 && file.size <= maxBytes);
+    setError(valid.length !== files.length ? 'Some files were skipped. Use JPG, PNG, WebP, PDF, Word, Excel or PowerPoint files up to 15 MB.' : '');
     setItems(current => [...current, ...valid.map(file => ({ name: file.name, file }))]);
   }
 
@@ -54,7 +57,7 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
       if (!result) return;
       const selected: PendingAttachment[] = [];
       for (const file of result.files) {
-        const attachment = await driveFileToAttachment(file, result.token);
+        const attachment = await driveFileToAttachment(file, result.token, exportFormat);
         if (attachment && (!imagesOnly || attachment.type.startsWith('image/'))) selected.push({ name: attachment.name, file: attachment });
         else if (!imagesOnly) selected.push({ name: file.name, url: file.webViewLink || 'https://drive.google.com/file/d/' + encodeURIComponent(file.id) + '/view' });
         else setError('The selected file could not be added as an image.');
@@ -76,7 +79,7 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
       onKeyDown={event => {
         if (event.key === 'Escape') { event.stopPropagation(); if (!busy) onClose(); }
         if (event.key === 'Tab') {
-          const elements = Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled):not([hidden]), a[href]') || []);
+          const elements = Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled):not([hidden]), select:not(:disabled), a[href]') || []);
           if (!elements.length) { event.preventDefault(); return; }
           if (event.shiftKey && (document.activeElement === elements[0] || document.activeElement === dialog.current)) { event.preventDefault(); elements[elements.length - 1]?.focus(); }
           else if (!event.shiftKey && document.activeElement === elements[elements.length - 1]) { event.preventDefault(); elements[0].focus(); }
@@ -92,10 +95,16 @@ export function AttachmentDialog({ onClose, onInsert, imagesOnly = false, initia
           onDrop={event => { event.preventDefault(); event.stopPropagation(); depth.current = 0; setDragging(false); if (!busy) addFiles(Array.from(event.dataTransfer.files)); }}>
           <span className="attachment-drop-icon"><Icon name="image" size={24} /></span>
           <strong>{dragging ? 'Drop files here' : 'Drag and drop files here'}</strong>
-          <span>{imagesOnly ? 'JPG, PNG or WebP' : 'Images, PDF or Word'} · up to 15 MB each</span>
+          <span>{imagesOnly ? 'JPG, PNG or WebP' : 'Images, PDF, Word, Excel or PowerPoint'} · up to 15 MB each</span>
           <button type="button" className="secondary-btn" disabled={busy} onClick={() => input.current?.click()}>Browse device</button>
-          <input ref={input} type="file" hidden multiple accept={imagesOnly ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,.pdf,.doc,.docx'} onChange={event => { addFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
+          <input ref={input} type="file" hidden multiple accept={imagesOnly ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx'} onChange={event => { addFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
         </div>
+        {!imagesOnly && driveConfigured && <label className="drive-format-select">Google files format
+          <select value={exportFormat} disabled={busy} onChange={event => setExportFormat(event.target.value as GoogleExportFormat)}>
+            <option value="office">Office files (DOCX, XLSX, PPTX)</option>
+            <option value="pdf">PDF</option>
+          </select>
+        </label>}
         <button type="button" className={'attachment-drive' + (driveLaunching ? ' is-launching' : '')} disabled={busy || !driveConfigured} onClick={() => void fromDrive()} aria-busy={driveLaunching} aria-label={driveLaunching ? 'Opening Google Drive' : 'Upload from Google Drive'}>
           {driveLaunching ? <span className="google-button-spinner" aria-hidden="true" /> : <svg className="drive-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path fill="#00AC47" d="M8 2h8L8 16H0z" />
